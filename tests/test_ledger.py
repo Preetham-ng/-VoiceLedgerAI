@@ -454,3 +454,50 @@ def test_atomic_rollback_when_later_item_fails(demo_db: Path) -> None:
             db_path=demo_db,
         )
     assert _snapshot_db(demo_db) == before_zero_price
+
+
+def test_idempotent_replay_after_price_and_stock_change(demo_db: Path) -> None:
+    rice_id = _product_id(demo_db, "Rice (Sona Masoori)")  # sell 60, stock 32
+    req = SaleCommitRequest(
+        client_request_id="sale-price-drift-001",
+        payment_mode="CASH",
+        items=[CommitItemInput(product_id=rice_id, quantity=5)],
+        raw_voice_text="5 kg chawal cash",
+    )
+
+    first = commit_sale(req, db_path=demo_db)
+    assert first.total_amount == Decimal("300.00")
+    assert first.idempotent_replay is False
+
+    # Mutate selling_price and drop stock_qty below 5 after the original sale
+    with db_transaction(demo_db) as conn:
+        conn.execute(
+            "UPDATE products SET selling_price = 75.0, stock_qty = 1.0 WHERE id = ?",
+            (rice_id,),
+        )
+    snap_after_mutation = _snapshot_db(demo_db)
+
+    replay = commit_sale(req, db_path=demo_db)
+    assert replay.id == first.id
+    assert replay.idempotent_replay is True
+    assert replay.total_amount == Decimal("300.00")
+    assert replay.paid_amount == Decimal("300.00")
+    assert replay.items[0].unit_price == Decimal("60.00")
+    assert _snapshot_db(demo_db) == snap_after_mutation
+
+
+def test_expense_id_conflict_takes_precedence_over_item_validation(demo_db: Path) -> None:
+    before = _snapshot_db(demo_db)
+
+    # 'seed-exp-1' is already used by an expense; invalid product_id must not mask conflict
+    with pytest.raises(LedgerConflictError, match="expense"):
+        commit_sale(
+            SaleCommitRequest(
+                client_request_id="seed-exp-1",
+                payment_mode="CASH",
+                items=[CommitItemInput(product_id=99999, quantity=100)],
+            ),
+            db_path=demo_db,
+        )
+
+    assert _snapshot_db(demo_db) == before

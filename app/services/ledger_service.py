@@ -233,12 +233,8 @@ def _compute_payment_split(
 def _check_idempotency(
     conn: sqlite3.Connection,
     request: SaleCommitRequest,
-    resolved_lines: list[dict[str, Any]],
-    total_amount: Decimal,
-    paid_amount: Decimal,
-    udhaar_amount: Decimal,
 ) -> TransactionOut | None:
-    """Verify client_request_id across expenses and transactions for replay or conflict."""
+    """Verify client_request_id across expenses and transactions before price/stock checks."""
     exp_row = conn.execute(
         "SELECT id FROM expenses WHERE client_request_id = ?",
         (request.client_request_id,),
@@ -261,25 +257,29 @@ def _check_idempotency(
         )
 
     existing = _fetch_transaction_out(conn, int(tx_row["id"]), idempotent_replay=True)
-    assert existing is not None
+    if existing is None:
+        raise LedgerError(f"Committed transaction {tx_row['id']} could not be loaded.")
 
     existing_cust = (existing.customer_name or "").strip().lower()
     incoming_cust = (request.customer_name or "").strip().lower()
+    paid_matches = (
+        True
+        if request.paid_amount is None
+        else existing.paid_amount == to_money(request.paid_amount)
+    )
 
     payload_matches = (
         existing.payment_mode == request.payment_mode
         and existing_cust == incoming_cust
-        and existing.total_amount == total_amount
-        and existing.paid_amount == paid_amount
-        and existing.udhaar_amount == udhaar_amount
+        and paid_matches
         and existing.raw_voice_text == request.raw_voice_text
         and existing.notes == request.notes
-        and len(existing.items) == len(resolved_lines)
+        and len(existing.items) == len(request.items)
         and all(
-            ex_item.product_id == req_line["product_id"]
-            and ex_item.quantity == req_line["quantity"]
-            and ex_item.unit_price == req_line["unit_price"]
-            for ex_item, req_line in zip(existing.items, resolved_lines)
+            ex_item.product_id == int(req_item.product_id)
+            and ex_item.quantity == to_qty(req_item.quantity)
+            and (req_item.unit_price is None or ex_item.unit_price == to_money(req_item.unit_price))
+            for ex_item, req_item in zip(existing.items, request.items)
         )
     )
 
@@ -376,6 +376,11 @@ def commit_sale(
     with db_transaction(db_path) as conn:
         now = current_timestamp()
 
+        # Idempotency check across both expenses and transactions before price/stock validation
+        replay = _check_idempotency(conn, request)
+        if replay is not None:
+            return replay
+
         resolved_lines, aggregated_qty, product_cache = _load_and_validate_sale_items(
             conn, request.items
         )
@@ -391,19 +396,6 @@ def commit_sale(
             request.payment_mode, total_amount, request.paid_amount
         )
 
-        # Idempotency check across both expenses and transactions
-        replay = _check_idempotency(
-            conn,
-            request,
-            resolved_lines,
-            total_amount,
-            paid_amount,
-            udhaar_amount,
-        )
-        if replay is not None:
-            return replay
-
-        # Validate stock after idempotency check (so replays work even if stock later dropped)
         _validate_stock_availability(aggregated_qty, product_cache)
 
         customer_id, current_udhaar = _resolve_or_create_customer(
@@ -485,5 +477,6 @@ def commit_sale(
             )
 
         committed = _fetch_transaction_out(conn, tx_id, idempotent_replay=False)
-        assert committed is not None
+        if committed is None:
+            raise LedgerError(f"Committed transaction {tx_id} could not be loaded.")
         return committed

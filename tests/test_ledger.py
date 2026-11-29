@@ -1,0 +1,456 @@
+"""Comprehensive tests for atomic sales and payment processing in ledger_service."""
+
+from decimal import Decimal
+from pathlib import Path
+import tempfile
+
+from pydantic import ValidationError
+import pytest
+
+from app.database import db_transaction, get_connection
+from app.models import CommitItemInput, SaleCommitRequest
+from app.seed import seed_demo_data
+from app.services.ledger_service import (
+    LedgerConflictError,
+    LedgerNotFoundError,
+    LedgerValidationError,
+    commit_sale,
+    get_transaction_by_id,
+)
+
+
+@pytest.fixture()
+def demo_db() -> Path:
+    tmp_dir = Path(tempfile.mkdtemp())
+    db_path = tmp_dir / "ledger_test.db"
+    seed_demo_data(db_path=db_path)
+    return db_path
+
+
+def _product_id(db_path: Path, name: str) -> int:
+    conn = get_connection(db_path)
+    try:
+        row = conn.execute("SELECT id FROM products WHERE name = ?", (name,)).fetchone()
+        assert row is not None, f"Product {name!r} not found in demo DB"
+        return int(row["id"])
+    finally:
+        conn.close()
+
+
+def _snapshot_db(db_path: Path) -> dict[str, object]:
+    conn = get_connection(db_path)
+    try:
+        counts = {
+            tbl: conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0]
+            for tbl in (
+                "products",
+                "customers",
+                "transactions",
+                "transaction_items",
+                "udhaar_ledger",
+                "expenses",
+            )
+        }
+        stocks = {
+            r["id"]: float(r["stock_qty"])
+            for r in conn.execute("SELECT id, stock_qty FROM products ORDER BY id").fetchall()
+        }
+        udhaars = {
+            r["name"]: float(r["total_udhaar"])
+            for r in conn.execute("SELECT name, total_udhaar FROM customers ORDER BY id").fetchall()
+        }
+        return {"counts": counts, "stocks": stocks, "udhaars": udhaars}
+    finally:
+        conn.close()
+
+
+def test_successful_multi_item_cash_sale_and_profit(demo_db: Path) -> None:
+    rice_id = _product_id(demo_db, "Rice (Sona Masoori)")  # cost 48, sell 60, stock 32
+    oil_id = _product_id(demo_db, "Sunflower Oil")          # cost 122, sell 145, stock 14
+    maggi_id = _product_id(demo_db, "Maggi Noodles")        # cost 11.5, sell 14, stock 28
+
+    req = SaleCommitRequest(
+        client_request_id="sale-cash-001",
+        payment_mode="CASH",
+        items=[
+            CommitItemInput(product_id=rice_id, quantity=2.5),
+            CommitItemInput(product_id=oil_id, quantity=1),
+            CommitItemInput(product_id=maggi_id, quantity=3),
+        ],
+        raw_voice_text="2.5 kg rice, 1 oil, 3 maggi cash",
+        notes="Walk-in cash sale",
+    )
+
+    tx = commit_sale(req, db_path=demo_db)
+
+    # 2.5*60 (150) + 1*145 (145) + 3*14 (42) = 337.00
+    # Profit: 2.5*(60-48)=30.00 + 1*(145-122)=23.00 + 3*(14-11.5)=7.50 => 60.50
+    assert tx.type == "SALE"
+    assert tx.payment_mode == "CASH"
+    assert tx.total_amount == Decimal("337.00")
+    assert tx.paid_amount == Decimal("337.00")
+    assert tx.udhaar_amount == Decimal("0.00")
+    assert tx.estimated_profit == Decimal("60.50")
+    assert tx.idempotent_replay is False
+    assert len(tx.items) == 3
+
+    fetched = get_transaction_by_id(tx.id, db_path=demo_db)
+    assert fetched is not None
+    assert fetched.total_amount == Decimal("337.00")
+
+    conn = get_connection(demo_db)
+    try:
+        rice_stock = conn.execute("SELECT stock_qty FROM products WHERE id = ?", (rice_id,)).fetchone()[0]
+        oil_stock = conn.execute("SELECT stock_qty FROM products WHERE id = ?", (oil_id,)).fetchone()[0]
+        maggi_stock = conn.execute("SELECT stock_qty FROM products WHERE id = ?", (maggi_id,)).fetchone()[0]
+        assert Decimal(str(rice_stock)) == Decimal("29.5")
+        assert Decimal(str(oil_stock)) == Decimal("13.0")
+        assert Decimal(str(maggi_stock)) == Decimal("25.0")
+    finally:
+        conn.close()
+
+
+def test_successful_upi_sale(demo_db: Path) -> None:
+    sugar_id = _product_id(demo_db, "Sugar")  # cost 38, sell 46, stock 18
+    req = SaleCommitRequest(
+        client_request_id="sale-upi-001",
+        payment_mode="UPI",
+        items=[CommitItemInput(product_id=sugar_id, quantity=2)],
+    )
+    tx = commit_sale(req, db_path=demo_db)
+
+    assert tx.payment_mode == "UPI"
+    assert tx.customer_id is None
+    assert tx.total_amount == Decimal("92.00")
+    assert tx.paid_amount == Decimal("92.00")
+    assert tx.udhaar_amount == Decimal("0.00")
+    assert tx.estimated_profit == Decimal("16.00")
+
+
+def test_full_udhaar_sale_existing_and_new_customer(demo_db: Path) -> None:
+    rice_id = _product_id(demo_db, "Rice (Sona Masoori)")
+
+    # Existing customer Ramesh (seeded total_udhaar = 198.00)
+    conn = get_connection(demo_db)
+    ramesh_before = Decimal(
+        str(conn.execute("SELECT total_udhaar FROM customers WHERE name = 'Ramesh'").fetchone()[0])
+    )
+    conn.close()
+
+    tx1 = commit_sale(
+        SaleCommitRequest(
+            client_request_id="sale-udhaar-existing",
+            customer_name="ramesh",  # case-insensitive match
+            payment_mode="UDHAAR",
+            items=[CommitItemInput(product_id=rice_id, quantity=2)],
+            notes="2 kg rice credit",
+        ),
+        db_path=demo_db,
+    )
+    assert tx1.payment_mode == "UDHAAR"
+    assert tx1.paid_amount == Decimal("0.00")
+    assert tx1.udhaar_amount == Decimal("120.00")
+
+    conn = get_connection(demo_db)
+    ramesh_after = Decimal(
+        str(conn.execute("SELECT total_udhaar FROM customers WHERE name = 'Ramesh'").fetchone()[0])
+    )
+    ledger_row = conn.execute(
+        "SELECT entry_type, amount, balance_after FROM udhaar_ledger WHERE transaction_id = ?",
+        (tx1.id,),
+    ).fetchone()
+    conn.close()
+
+    assert ramesh_after == ramesh_before + Decimal("120.00")
+    assert ledger_row["entry_type"] == "UDHAAR_ADDED"
+    assert Decimal(str(ledger_row["amount"])) == Decimal("120.00")
+    assert Decimal(str(ledger_row["balance_after"])) == ramesh_after
+
+    # New customer Kavitha
+    tx2 = commit_sale(
+        SaleCommitRequest(
+            client_request_id="sale-udhaar-new",
+            customer_name="Kavitha",
+            payment_mode="UDHAAR",
+            items=[CommitItemInput(product_id=rice_id, quantity=1)],
+        ),
+        db_path=demo_db,
+    )
+    assert tx2.customer_name == "Kavitha"
+    conn = get_connection(demo_db)
+    kavitha = conn.execute("SELECT total_udhaar FROM customers WHERE name = 'Kavitha'").fetchone()
+    conn.close()
+    assert kavitha is not None
+    assert Decimal(str(kavitha["total_udhaar"])) == Decimal("60.00")
+
+
+def test_partial_payment_sale_updates_balance_and_ledger(demo_db: Path) -> None:
+    atta_id = _product_id(demo_db, "Aashirvaad Atta")  # sell 52
+    oil_id = _product_id(demo_db, "Sunflower Oil")     # sell 145
+
+    conn = get_connection(demo_db)
+    suresh_before = Decimal(
+        str(conn.execute("SELECT total_udhaar FROM customers WHERE name = 'Suresh'").fetchone()[0])
+    )
+    conn.close()
+
+    # 2*52 (104) + 1*145 (145) = 249.00; paid 100.00 => udhaar 149.00
+    tx = commit_sale(
+        SaleCommitRequest(
+            client_request_id="sale-partial-001",
+            customer_name="Suresh",
+            payment_mode="PARTIAL",
+            paid_amount=100,
+            items=[
+                CommitItemInput(product_id=atta_id, quantity=2),
+                CommitItemInput(product_id=oil_id, quantity=1),
+            ],
+            notes="Partial payment at counter",
+        ),
+        db_path=demo_db,
+    )
+    assert tx.payment_mode == "PARTIAL"
+    assert tx.total_amount == Decimal("249.00")
+    assert tx.paid_amount == Decimal("100.00")
+    assert tx.udhaar_amount == Decimal("149.00")
+
+    conn = get_connection(demo_db)
+    suresh_after = Decimal(
+        str(conn.execute("SELECT total_udhaar FROM customers WHERE name = 'Suresh'").fetchone()[0])
+    )
+    ledger_row = conn.execute(
+        "SELECT entry_type, amount, balance_after FROM udhaar_ledger WHERE transaction_id = ?",
+        (tx.id,),
+    ).fetchone()
+    conn.close()
+
+    assert suresh_after == suresh_before + Decimal("149.00")
+    assert ledger_row["entry_type"] == "UDHAAR_ADDED"
+    assert Decimal(str(ledger_row["amount"])) == Decimal("149.00")
+    assert Decimal(str(ledger_row["balance_after"])) == suresh_after
+
+
+def test_duplicate_product_ids_aggregated_for_stock_and_preserved_in_items(demo_db: Path) -> None:
+    dal_id = _product_id(demo_db, "Toor Dal")  # seeded stock = 4.0 kg, sell 145, cost 118
+
+    # Two lines of 1.5 kg each => total 3.0 kg <= 4.0 kg: succeeds & preserves 2 rows
+    tx = commit_sale(
+        SaleCommitRequest(
+            client_request_id="sale-dup-prod-ok",
+            payment_mode="CASH",
+            items=[
+                CommitItemInput(product_id=dal_id, quantity=1.5),
+                CommitItemInput(product_id=dal_id, quantity=1.5),
+            ],
+        ),
+        db_path=demo_db,
+    )
+    assert len(tx.items) == 2
+    assert tx.total_amount == Decimal("435.00")
+
+    conn = get_connection(demo_db)
+    remaining = Decimal(
+        str(conn.execute("SELECT stock_qty FROM products WHERE id = ?", (dal_id,)).fetchone()[0])
+    )
+    conn.close()
+    assert remaining == Decimal("1.0")
+
+    # Remaining stock is 1.0 kg; 0.6 + 0.6 = 1.2 > 1.0 must fail even though each line <= 1.0
+    before = _snapshot_db(demo_db)
+    with pytest.raises(LedgerValidationError, match="Insufficient stock"):
+        commit_sale(
+            SaleCommitRequest(
+                client_request_id="sale-dup-prod-fail",
+                payment_mode="CASH",
+                items=[
+                    CommitItemInput(product_id=dal_id, quantity=0.6),
+                    CommitItemInput(product_id=dal_id, quantity=0.6),
+                ],
+            ),
+            db_path=demo_db,
+        )
+    assert _snapshot_db(demo_db) == before
+
+
+def test_insufficient_stock_and_unknown_product_rejected(demo_db: Path) -> None:
+    milk_id = _product_id(demo_db, "Amul Milk")  # seeded stock = 3.0
+    before = _snapshot_db(demo_db)
+
+    with pytest.raises(LedgerValidationError, match="Insufficient stock"):
+        commit_sale(
+            SaleCommitRequest(
+                client_request_id="sale-low-stock",
+                payment_mode="CASH",
+                items=[CommitItemInput(product_id=milk_id, quantity=5)],
+            ),
+            db_path=demo_db,
+        )
+    assert _snapshot_db(demo_db) == before
+
+    with pytest.raises(LedgerNotFoundError, match="does not exist"):
+        commit_sale(
+            SaleCommitRequest(
+                client_request_id="sale-unknown-prod",
+                payment_mode="CASH",
+                items=[CommitItemInput(product_id=99999, quantity=1)],
+            ),
+            db_path=demo_db,
+        )
+    assert _snapshot_db(demo_db) == before
+
+
+def test_invalid_payment_amounts_and_missing_customer_rejected(demo_db: Path) -> None:
+    rice_id = _product_id(demo_db, "Rice (Sona Masoori)")  # sell 60
+    before = _snapshot_db(demo_db)
+
+    # PARTIAL paid_amount >= total_amount (2*60 = 120)
+    with pytest.raises(LedgerValidationError, match="less than sale total"):
+        commit_sale(
+            SaleCommitRequest(
+                client_request_id="sale-bad-partial-1",
+                customer_name="Ramesh",
+                payment_mode="PARTIAL",
+                paid_amount=120,
+                items=[CommitItemInput(product_id=rice_id, quantity=2)],
+            ),
+            db_path=demo_db,
+        )
+
+    # CASH paid_amount != total_amount
+    with pytest.raises(LedgerValidationError, match="must equal sale total"):
+        commit_sale(
+            SaleCommitRequest(
+                client_request_id="sale-bad-cash-1",
+                payment_mode="CASH",
+                paid_amount=50,
+                items=[CommitItemInput(product_id=rice_id, quantity=2)],
+            ),
+            db_path=demo_db,
+        )
+
+    # Tampered / non-authoritative unit_price
+    with pytest.raises(LedgerValidationError, match="authoritative selling price"):
+        commit_sale(
+            SaleCommitRequest(
+                client_request_id="sale-bad-price-1",
+                payment_mode="CASH",
+                items=[CommitItemInput(product_id=rice_id, quantity=2, unit_price=10)],
+            ),
+            db_path=demo_db,
+        )
+
+    # Missing customer for UDHAAR / PARTIAL rejected by Pydantic model validator
+    with pytest.raises(ValidationError):
+        SaleCommitRequest(
+            client_request_id="sale-no-cust",
+            payment_mode="UDHAAR",
+            items=[CommitItemInput(product_id=rice_id, quantity=1)],
+        )
+
+    assert _snapshot_db(demo_db) == before
+
+
+def test_idempotent_replay_and_conflicts(demo_db: Path) -> None:
+    rice_id = _product_id(demo_db, "Rice (Sona Masoori)")
+    req = SaleCommitRequest(
+        client_request_id="sale-idem-100",
+        customer_name="Ramesh",
+        payment_mode="PARTIAL",
+        paid_amount=50,
+        items=[CommitItemInput(product_id=rice_id, quantity=2)],
+        raw_voice_text="Ramesh ko 2 kg chawal, 50 cash baaki udhaar",
+        notes="Counter partial",
+    )
+
+    first = commit_sale(req, db_path=demo_db)
+    assert first.idempotent_replay is False
+    snap_after_first = _snapshot_db(demo_db)
+
+    # Exact replay -> returns original transaction with idempotent_replay=True and zero DB changes
+    replay = commit_sale(req, db_path=demo_db)
+    assert replay.id == first.id
+    assert replay.idempotent_replay is True
+    assert replay.total_amount == first.total_amount
+    assert _snapshot_db(demo_db) == snap_after_first
+
+    # Same client_request_id with different payload -> LedgerConflictError
+    with pytest.raises(LedgerConflictError, match="different payload"):
+        commit_sale(
+            SaleCommitRequest(
+                client_request_id="sale-idem-100",
+                customer_name="Ramesh",
+                payment_mode="PARTIAL",
+                paid_amount=60,
+                items=[CommitItemInput(product_id=rice_id, quantity=2)],
+                raw_voice_text="Ramesh ko 2 kg chawal, 50 cash baaki udhaar",
+                notes="Counter partial",
+            ),
+            db_path=demo_db,
+        )
+    assert _snapshot_db(demo_db) == snap_after_first
+
+    # client_request_id already used by an expense (seeded 'seed-exp-1') -> LedgerConflictError
+    with pytest.raises(LedgerConflictError, match="expense"):
+        commit_sale(
+            SaleCommitRequest(
+                client_request_id="seed-exp-1",
+                payment_mode="CASH",
+                items=[CommitItemInput(product_id=rice_id, quantity=1)],
+            ),
+            db_path=demo_db,
+        )
+
+    # client_request_id already used by another transaction type (seeded 'seed-repay-1') -> LedgerConflictError
+    with pytest.raises(LedgerConflictError, match="UDHAAR_PAYMENT"):
+        commit_sale(
+            SaleCommitRequest(
+                client_request_id="seed-repay-1",
+                payment_mode="CASH",
+                items=[CommitItemInput(product_id=rice_id, quantity=1)],
+            ),
+            db_path=demo_db,
+        )
+    assert _snapshot_db(demo_db) == snap_after_first
+
+
+def test_atomic_rollback_when_later_item_fails(demo_db: Path) -> None:
+    rice_id = _product_id(demo_db, "Rice (Sona Masoori)")  # stock 32
+    milk_id = _product_id(demo_db, "Amul Milk")            # stock 3
+    before = _snapshot_db(demo_db)
+
+    # First item is valid (2 kg rice), second item fails (10 litre milk > 3 available)
+    with pytest.raises(LedgerValidationError, match="Insufficient stock"):
+        commit_sale(
+            SaleCommitRequest(
+                client_request_id="sale-rollback-001",
+                customer_name="BrandNewCustomer",
+                payment_mode="UDHAAR",
+                items=[
+                    CommitItemInput(product_id=rice_id, quantity=2),
+                    CommitItemInput(product_id=milk_id, quantity=10),
+                ],
+            ),
+            db_path=demo_db,
+        )
+
+    # Neither Rice stock nor BrandNewCustomer nor transactions/udhaar_ledger changed
+    assert _snapshot_db(demo_db) == before
+
+    # Also verify missing authoritative price in DB rolls back cleanly
+    with db_transaction(demo_db) as conn:
+        conn.execute("UPDATE products SET selling_price = 0 WHERE id = ?", (milk_id,))
+    before_zero_price = _snapshot_db(demo_db)
+
+    with pytest.raises(LedgerValidationError, match="authoritative selling price"):
+        commit_sale(
+            SaleCommitRequest(
+                client_request_id="sale-rollback-002",
+                payment_mode="CASH",
+                items=[
+                    CommitItemInput(product_id=rice_id, quantity=2),
+                    CommitItemInput(product_id=milk_id, quantity=1),
+                ],
+            ),
+            db_path=demo_db,
+        )
+    assert _snapshot_db(demo_db) == before_zero_price

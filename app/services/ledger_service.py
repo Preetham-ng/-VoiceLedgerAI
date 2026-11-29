@@ -13,6 +13,7 @@ from app.models import (
     SaleCommitRequest,
     TransactionItemOut,
     TransactionOut,
+    UdhaarPaymentCommitRequest,
     to_money,
     to_qty,
 )
@@ -475,6 +476,159 @@ def commit_sale(
                     now,
                 ),
             )
+
+        committed = _fetch_transaction_out(conn, tx_id, idempotent_replay=False)
+        if committed is None:
+            raise LedgerError(f"Committed transaction {tx_id} could not be loaded.")
+        return committed
+
+def _check_udhaar_payment_idempotency(
+    conn: sqlite3.Connection,
+    request: UdhaarPaymentCommitRequest,
+) -> TransactionOut | None:
+    """Verify client_request_id across expenses and transactions for UDHAAR_PAYMENT."""
+    exp_row = conn.execute(
+        "SELECT id FROM expenses WHERE client_request_id = ?",
+        (request.client_request_id,),
+    ).fetchone()
+    if exp_row is not None:
+        raise LedgerConflictError(
+            f"client_request_id '{request.client_request_id}' is already used by an expense."
+        )
+
+    tx_row = conn.execute(
+        "SELECT id, type FROM transactions WHERE client_request_id = ?",
+        (request.client_request_id,),
+    ).fetchone()
+    if tx_row is None:
+        return None
+
+    if tx_row["type"] != "UDHAAR_PAYMENT":
+        raise LedgerConflictError(
+            f"client_request_id '{request.client_request_id}' is already used by a {tx_row['type']} transaction."
+        )
+
+    existing = _fetch_transaction_out(conn, int(tx_row["id"]), idempotent_replay=True)
+    if existing is None:
+        raise LedgerError(f"Committed transaction {tx_row['id']} could not be loaded.")
+
+    repay_amount = to_money(request.amount)
+    existing_cust = (existing.customer_name or "").strip().lower()
+    incoming_cust = request.customer_name.strip().lower()
+
+    payload_matches = (
+        existing.payment_mode == request.payment_mode
+        and existing_cust == incoming_cust
+        and existing.total_amount == repay_amount
+        and existing.paid_amount == repay_amount
+        and existing.udhaar_amount == Decimal("0.00")
+        and existing.raw_voice_text == request.raw_voice_text
+        and existing.notes == request.note
+    )
+
+    if not payload_matches:
+        raise LedgerConflictError(
+            f"client_request_id '{request.client_request_id}' was already committed with a different payload."
+        )
+
+    return existing
+
+
+def commit_udhaar_payment(
+    request: UdhaarPaymentCommitRequest,
+    db_path: Path | None = None,
+) -> TransactionOut:
+    """Validate and atomically record a customer Udhaar repayment (CASH or UPI)."""
+    if request.payment_mode not in ("CASH", "UPI"):
+        raise LedgerValidationError(
+            f"Unsupported repayment payment mode: {request.payment_mode}. Use CASH or UPI."
+        )
+
+    repay_amount = to_money(request.amount)
+    if repay_amount <= Decimal("0.00"):
+        raise LedgerValidationError("Repayment amount must be greater than 0.")
+
+    with db_transaction(db_path) as conn:
+        now = current_timestamp()
+
+        replay = _check_udhaar_payment_idempotency(conn, request)
+        if replay is not None:
+            return replay
+
+        cust_row = conn.execute(
+            "SELECT id, name, total_udhaar FROM customers WHERE name = ? COLLATE NOCASE",
+            (request.customer_name.strip(),),
+        ).fetchone()
+        if cust_row is None:
+            raise LedgerNotFoundError(
+                f"Customer '{request.customer_name}' does not exist."
+            )
+
+        customer_id = int(cust_row["id"])
+        current_balance = to_money(cust_row["total_udhaar"])
+        if current_balance <= Decimal("0.00"):
+            raise LedgerValidationError(
+                f"Customer '{cust_row['name']}' has no pending Udhaar balance."
+            )
+
+        if repay_amount > current_balance:
+            raise LedgerValidationError(
+                f"Repayment amount (₹{repay_amount}) exceeds pending Udhaar balance "
+                f"(₹{current_balance}) for '{cust_row['name']}'."
+            )
+
+        new_balance = to_money(current_balance - repay_amount)
+
+        cur = conn.execute(
+            """
+            UPDATE customers
+            SET total_udhaar = ROUND(total_udhaar - ?, 2), updated_at = ?
+            WHERE id = ? AND ROUND(total_udhaar, 2) >= ?
+            """,
+            (float(repay_amount), now, customer_id, float(repay_amount)),
+        )
+        if cur.rowcount != 1:
+            raise LedgerValidationError(
+                f"Unable to apply repayment against '{cust_row['name']}' current balance."
+            )
+
+        tx_cur = conn.execute(
+            """
+            INSERT INTO transactions (
+                client_request_id, type, customer_id, total_amount, paid_amount,
+                udhaar_amount, payment_mode, estimated_profit, raw_voice_text, notes, created_at
+            ) VALUES (?, 'UDHAAR_PAYMENT', ?, ?, ?, 0, ?, 0, ?, ?, ?)
+            """,
+            (
+                request.client_request_id,
+                customer_id,
+                float(repay_amount),
+                float(repay_amount),
+                request.payment_mode,
+                request.raw_voice_text,
+                request.note,
+                now,
+            ),
+        )
+        tx_id = int(tx_cur.lastrowid)
+
+        conn.execute(
+            """
+            INSERT INTO udhaar_ledger (
+                customer_id, transaction_id, entry_type, amount,
+                balance_after, payment_mode, note, created_at
+            ) VALUES (?, ?, 'REPAYMENT', ?, ?, ?, ?, ?)
+            """,
+            (
+                customer_id,
+                tx_id,
+                float(repay_amount),
+                float(new_balance),
+                request.payment_mode,
+                request.note or "Udhaar repayment",
+                now,
+            ),
+        )
 
         committed = _fetch_transaction_out(conn, tx_id, idempotent_replay=False)
         if committed is None:

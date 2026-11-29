@@ -8,13 +8,14 @@ from pydantic import ValidationError
 import pytest
 
 from app.database import db_transaction, get_connection
-from app.models import CommitItemInput, SaleCommitRequest
+from app.models import CommitItemInput, SaleCommitRequest, UdhaarPaymentCommitRequest
 from app.seed import seed_demo_data
 from app.services.ledger_service import (
     LedgerConflictError,
     LedgerNotFoundError,
     LedgerValidationError,
     commit_sale,
+    commit_udhaar_payment,
     get_transaction_by_id,
 )
 
@@ -598,3 +599,180 @@ def test_repeated_fractional_deductions_and_over_deduction_rollback(demo_db: Pat
         )
 
     assert _snapshot_db(demo_db) == before
+
+
+def test_udhaar_partial_and_full_repayment_cash_and_upi(demo_db: Path) -> None:
+    # Seeded Suresh has pending udhaar (5*60 + 2*145 + 2*145 - 300 = 580.00)
+    conn = get_connection(demo_db)
+    suresh_before = Decimal(
+        str(conn.execute("SELECT total_udhaar FROM customers WHERE name = 'Suresh'").fetchone()[0])
+    )
+    conn.close()
+    assert suresh_before > Decimal("0.00")
+
+    # Partial repayment via UPI (case-insensitive customer lookup)
+    part_tx = commit_udhaar_payment(
+        UdhaarPaymentCommitRequest(
+            client_request_id="repay-partial-upi-1",
+            customer_name="suresh",
+            amount=200,
+            payment_mode="UPI",
+            raw_voice_text="Suresh ne 200 UPI wapas kiye",
+            note="Part UPI repayment",
+        ),
+        db_path=demo_db,
+    )
+    assert part_tx.type == "UDHAAR_PAYMENT"
+    assert part_tx.payment_mode == "UPI"
+    assert part_tx.total_amount == Decimal("200.00")
+    assert part_tx.paid_amount == Decimal("200.00")
+    assert part_tx.udhaar_amount == Decimal("0.00")
+    assert part_tx.estimated_profit == Decimal("0.00")
+    assert part_tx.idempotent_replay is False
+
+    expected_mid = suresh_before - Decimal("200.00")
+    conn = get_connection(demo_db)
+    suresh_mid = Decimal(
+        str(conn.execute("SELECT total_udhaar FROM customers WHERE name = 'Suresh'").fetchone()[0])
+    )
+    mid_ledger = conn.execute(
+        "SELECT entry_type, amount, balance_after, payment_mode FROM udhaar_ledger WHERE transaction_id = ?",
+        (part_tx.id,),
+    ).fetchone()
+    conn.close()
+    assert suresh_mid == expected_mid
+    assert mid_ledger["entry_type"] == "REPAYMENT"
+    assert Decimal(str(mid_ledger["amount"])) == Decimal("200.00")
+    assert Decimal(str(mid_ledger["balance_after"])) == expected_mid
+    assert mid_ledger["payment_mode"] == "UPI"
+
+    # Full remaining repayment via CASH
+    full_tx = commit_udhaar_payment(
+        UdhaarPaymentCommitRequest(
+            client_request_id="repay-full-cash-2",
+            customer_name="Suresh",
+            amount=expected_mid,
+            payment_mode="CASH",
+            note="Settled remaining balance",
+        ),
+        db_path=demo_db,
+    )
+    assert full_tx.payment_mode == "CASH"
+    assert full_tx.total_amount == expected_mid
+
+    conn = get_connection(demo_db)
+    suresh_after = Decimal(
+        str(conn.execute("SELECT total_udhaar FROM customers WHERE name = 'Suresh'").fetchone()[0])
+    )
+    full_ledger = conn.execute(
+        "SELECT entry_type, amount, balance_after FROM udhaar_ledger WHERE transaction_id = ?",
+        (full_tx.id,),
+    ).fetchone()
+    conn.close()
+    assert suresh_after == Decimal("0.00")
+    assert full_ledger["entry_type"] == "REPAYMENT"
+    assert Decimal(str(full_ledger["balance_after"])) == Decimal("0.00")
+
+
+def test_udhaar_repayment_validation_errors_and_db_consistency(demo_db: Path) -> None:
+    before = _snapshot_db(demo_db)
+
+    # Unknown customer
+    with pytest.raises(LedgerNotFoundError, match="does not exist"):
+        commit_udhaar_payment(
+            UdhaarPaymentCommitRequest(
+                client_request_id="repay-unknown-cust",
+                customer_name="UnknownPerson",
+                amount=50,
+                payment_mode="CASH",
+            ),
+            db_path=demo_db,
+        )
+
+    # Zero balance customer (Anitha has 0.00 udhaar in seed data)
+    with pytest.raises(LedgerValidationError, match="no pending Udhaar balance"):
+        commit_udhaar_payment(
+            UdhaarPaymentCommitRequest(
+                client_request_id="repay-zero-bal",
+                customer_name="Anitha",
+                amount=50,
+                payment_mode="CASH",
+            ),
+            db_path=demo_db,
+        )
+
+    # Overpayment (Ramesh owes less than 5000)
+    with pytest.raises(LedgerValidationError, match="exceeds pending Udhaar balance"):
+        commit_udhaar_payment(
+            UdhaarPaymentCommitRequest(
+                client_request_id="repay-overpay",
+                customer_name="Ramesh",
+                amount=5000,
+                payment_mode="UPI",
+            ),
+            db_path=demo_db,
+        )
+
+    assert _snapshot_db(demo_db) == before
+
+
+def test_udhaar_repayment_idempotency_and_conflicts(demo_db: Path) -> None:
+    req = UdhaarPaymentCommitRequest(
+        client_request_id="repay-idem-001",
+        customer_name="Ramesh",
+        amount=50,
+        payment_mode="CASH",
+        raw_voice_text="Ramesh ne 50 cash diye",
+        note="Counter repayment",
+    )
+
+    first = commit_udhaar_payment(req, db_path=demo_db)
+    assert first.idempotent_replay is False
+    snap_after_first = _snapshot_db(demo_db)
+
+    # Exact replay returns original transaction with idempotent_replay=True
+    replay = commit_udhaar_payment(req, db_path=demo_db)
+    assert replay.id == first.id
+    assert replay.idempotent_replay is True
+    assert replay.total_amount == Decimal("50.00")
+    assert _snapshot_db(demo_db) == snap_after_first
+
+    # Same ID with different payload -> LedgerConflictError
+    with pytest.raises(LedgerConflictError, match="different payload"):
+        commit_udhaar_payment(
+            UdhaarPaymentCommitRequest(
+                client_request_id="repay-idem-001",
+                customer_name="Ramesh",
+                amount=60,
+                payment_mode="CASH",
+                raw_voice_text="Ramesh ne 50 cash diye",
+                note="Counter repayment",
+            ),
+            db_path=demo_db,
+        )
+
+    # Same ID already used by a SALE transaction -> LedgerConflictError
+    with pytest.raises(LedgerConflictError, match="SALE"):
+        commit_udhaar_payment(
+            UdhaarPaymentCommitRequest(
+                client_request_id="seed-sale-1",
+                customer_name="Ramesh",
+                amount=50,
+                payment_mode="CASH",
+            ),
+            db_path=demo_db,
+        )
+
+    # Same ID already used by an expense -> LedgerConflictError
+    with pytest.raises(LedgerConflictError, match="expense"):
+        commit_udhaar_payment(
+            UdhaarPaymentCommitRequest(
+                client_request_id="seed-exp-1",
+                customer_name="Ramesh",
+                amount=50,
+                payment_mode="CASH",
+            ),
+            db_path=demo_db,
+        )
+
+    assert _snapshot_db(demo_db) == snap_after_first

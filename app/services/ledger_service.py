@@ -319,8 +319,8 @@ def _deduct_stock_atomically(
         cur = conn.execute(
             """
             UPDATE products
-            SET stock_qty = stock_qty - ?, updated_at = ?
-            WHERE id = ? AND stock_qty >= ?
+            SET stock_qty = ROUND(stock_qty - ?, 3), updated_at = ?
+            WHERE id = ? AND ROUND(stock_qty, 3) >= ?
             """,
             (deduct_val, now, pid, deduct_val),
         )

@@ -501,3 +501,100 @@ def test_expense_id_conflict_takes_precedence_over_item_validation(demo_db: Path
         )
 
     assert _snapshot_db(demo_db) == before
+
+
+def test_fractional_stock_deduction_01_and_02(demo_db: Path) -> None:
+    dal_id = _product_id(demo_db, "Toor Dal")
+    rice_id = _product_id(demo_db, "Rice (Sona Masoori)")
+
+    with db_transaction(demo_db) as conn:
+        conn.execute("UPDATE products SET stock_qty = 0.3 WHERE id IN (?, ?)", (dal_id, rice_id))
+
+    # Case 1: 0.3 - 0.1 - 0.2 => 0.000
+    commit_sale(
+        SaleCommitRequest(
+            client_request_id="sale-frac-dal-1",
+            payment_mode="CASH",
+            items=[CommitItemInput(product_id=dal_id, quantity=0.1)],
+        ),
+        db_path=demo_db,
+    )
+    commit_sale(
+        SaleCommitRequest(
+            client_request_id="sale-frac-dal-2",
+            payment_mode="CASH",
+            items=[CommitItemInput(product_id=dal_id, quantity=0.2)],
+        ),
+        db_path=demo_db,
+    )
+
+    # Case 2: 0.3 - 0.2 - 0.1 => 0.000 (avoids -2.77e-17 CHECK constraint failure)
+    commit_sale(
+        SaleCommitRequest(
+            client_request_id="sale-frac-rice-1",
+            payment_mode="CASH",
+            items=[CommitItemInput(product_id=rice_id, quantity=0.2)],
+        ),
+        db_path=demo_db,
+    )
+    commit_sale(
+        SaleCommitRequest(
+            client_request_id="sale-frac-rice-2",
+            payment_mode="CASH",
+            items=[CommitItemInput(product_id=rice_id, quantity=0.1)],
+        ),
+        db_path=demo_db,
+    )
+
+    conn = get_connection(demo_db)
+    try:
+        dal_stock = Decimal(str(conn.execute("SELECT stock_qty FROM products WHERE id = ?", (dal_id,)).fetchone()[0]))
+        rice_stock = Decimal(str(conn.execute("SELECT stock_qty FROM products WHERE id = ?", (rice_id,)).fetchone()[0]))
+        assert dal_stock == Decimal("0.0")
+        assert rice_stock == Decimal("0.0")
+    finally:
+        conn.close()
+
+
+def test_repeated_fractional_deductions_and_over_deduction_rollback(demo_db: Path) -> None:
+    sugar_id = _product_id(demo_db, "Sugar")
+    rice_id = _product_id(demo_db, "Rice (Sona Masoori)")
+
+    with db_transaction(demo_db) as conn:
+        conn.execute("UPDATE products SET stock_qty = 0.3 WHERE id = ?", (sugar_id,))
+
+    # Three repeated 0.1 deductions cleanly reach 0.000
+    for idx in range(3):
+        commit_sale(
+            SaleCommitRequest(
+                client_request_id=f"sale-frac-repeat-{idx}",
+                payment_mode="CASH",
+                items=[CommitItemInput(product_id=sugar_id, quantity=0.1)],
+            ),
+            db_path=demo_db,
+        )
+
+    conn = get_connection(demo_db)
+    sugar_stock = Decimal(str(conn.execute("SELECT stock_qty FROM products WHERE id = ?", (sugar_id,)).fetchone()[0]))
+    conn.close()
+    assert sugar_stock == Decimal("0.0")
+
+    # Reset sugar to 0.3 and verify multi-item over-deduction (0.1 rice + 0.35 sugar) rolls back cleanly
+    with db_transaction(demo_db) as conn:
+        conn.execute("UPDATE products SET stock_qty = 0.3 WHERE id = ?", (sugar_id,))
+    before = _snapshot_db(demo_db)
+
+    with pytest.raises(LedgerValidationError, match="Insufficient stock"):
+        commit_sale(
+            SaleCommitRequest(
+                client_request_id="sale-frac-over-1",
+                payment_mode="CASH",
+                items=[
+                    CommitItemInput(product_id=rice_id, quantity=1.0),
+                    CommitItemInput(product_id=sugar_id, quantity=0.35),
+                ],
+            ),
+            db_path=demo_db,
+        )
+
+    assert _snapshot_db(demo_db) == before

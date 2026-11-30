@@ -138,6 +138,11 @@ class ProductStockAdd(BaseModel):
     client_request_id: str | None = Field(default=None, min_length=4, max_length=100)
     note: str = Field(default="", max_length=200)
 
+    @field_validator("client_request_id")
+    @classmethod
+    def validate_optional_request_id(cls, v: str | None) -> str | None:
+        return _strip_required(v) if v is not None else None
+
 
 class ProductOut(BaseModel):
     id: int
@@ -180,6 +185,7 @@ class CustomerOut(BaseModel):
 class UdhaarLedgerEntryOut(BaseModel):
     id: int
     customer_id: int
+    customer_name: str | None = None
     transaction_id: int | None
     entry_type: Literal["UDHAAR_ADDED", "REPAYMENT"]
     amount: MoneyDecimal
@@ -421,6 +427,11 @@ class VoiceParseRequest(BaseModel):
     language: str = Field(default="en-IN", max_length=20)
     input_mode: InputMode = "VOICE"
 
+    @field_validator("text")
+    @classmethod
+    def validate_text(cls, v: str) -> str:
+        return _strip_required(v)
+
 
 class DraftLineItem(BaseModel):
     product_id: int | None = None
@@ -456,3 +467,10 @@ class TransactionDraft(BaseModel):
     answer_text: str = ""
     warnings: list[str] = Field(default_factory=list)
     raw_text: str
+
+    @field_validator("answer_text", mode="before")
+    @classmethod
+    def normalize_answer_text(cls, v: object) -> str:
+        if v is None:
+            return ""
+        return str(v)

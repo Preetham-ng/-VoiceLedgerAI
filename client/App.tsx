@@ -107,8 +107,10 @@ export function App() {
           : "Unable to reach Python FastAPI backend at http://127.0.0.1:8000";
       setLoadError(`FastAPI backend unavailable (${msg}). Start uvicorn app.main:app on port 8000.`);
     } else if (rejected.length > 0) {
+      const firstErr =
+        rejected[0]?.reason instanceof Error ? rejected[0].reason.message : "Request failed";
       setLoadError(
-        `Connected to Python FastAPI backend (/api/expenses loaded). ${rejected.length} additional read endpoints are not yet implemented in app/main.py.`
+        `Some backend requests failed (${rejected.length} of ${results.length}: ${firstErr}).`
       );
     }
   }, []);

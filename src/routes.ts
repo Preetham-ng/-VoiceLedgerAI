@@ -30,6 +30,7 @@ import {
   listExpenses,
   listProducts,
   listTransactions,
+  listUdhaarLedger,
   recordExpense,
   updateProduct,
 } from "./services/ledgerService.js";
@@ -213,6 +214,15 @@ apiRouter.get("/customers/:id/history", (req: Request, res: Response) => {
       return;
     }
     res.json(getCustomerHistory(id));
+  } catch (err) {
+    handleError(res, err);
+  }
+});
+
+apiRouter.get("/udhaar/ledger", (req: Request, res: Response) => {
+  try {
+    const limit = Number(req.query.limit ?? 100);
+    res.json(listUdhaarLedger(Number.isFinite(limit) ? limit : 100));
   } catch (err) {
     handleError(res, err);
   }

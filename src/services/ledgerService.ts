@@ -896,6 +896,19 @@ export function getCustomerHistory(customerId: number): CustomerHistoryOut {
   };
 }
 
+export function listUdhaarLedger(limit = 100) {
+  const custMap = new Map(db.customers.map((c) => [c.id, c.name]));
+  return [...db.udhaar_ledger]
+    .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id)
+    .slice(0, Math.max(1, limit))
+    .map((e) => ({
+      ...e,
+      customer_name: custMap.get(e.customer_id) ?? "Unknown",
+      amount: toMoney(e.amount),
+      balance_after: toMoney(e.balance_after),
+    }));
+}
+
 function datePart(ts: string): string {
   return ts.slice(0, 10);
 }

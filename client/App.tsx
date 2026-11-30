@@ -12,7 +12,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { api } from "./api";
+import { ApiError, api } from "./api";
 import { TRANSLATIONS, type UiLang } from "./i18n";
 import { CustomersPage } from "./pages/CustomersPage";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -67,6 +67,7 @@ export function App() {
   const [expenses, setExpenses] = useState<ExpenseOut[]>([]);
   const [udhaarLedger, setUdhaarLedger] = useState<UdhaarLedgerEntryOut[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [backendStorage, setBackendStorage] = useState<string | null>(null);
 
   const t = TRANSLATIONS[uiLang];
 
@@ -100,16 +101,35 @@ export function App() {
     if (ledgerRes.status === "fulfilled") setUdhaarLedger(ledgerRes.value);
 
     const rejected = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
-    if (rejected.length === results.length) {
+    const health = await api.getHealth().catch(() => null);
+    setBackendStorage(health?.storage ?? null);
+
+    if (rejected.length > 0) {
+      const firstReason = rejected[0]?.reason;
+      const isApiErr = firstReason instanceof ApiError;
       const msg =
-        rejected[0]?.reason instanceof Error
-          ? rejected[0].reason.message
-          : "Unable to reach Python FastAPI backend at http://127.0.0.1:8000";
-      setLoadError(`FastAPI backend unavailable (${msg}). Start uvicorn app.main:app on port 8000.`);
-    } else if (rejected.length > 0) {
-      setLoadError(
-        `Connected to Python FastAPI backend (/api/expenses loaded). ${rejected.length} additional read endpoints are not yet implemented in app/main.py.`
-      );
+        firstReason instanceof Error ? firstReason.message : "Unable to reach backend";
+      const pathHint = isApiErr ? `${firstReason.path} ` : "";
+
+      if (isApiErr && firstReason.status === 401) {
+        if (health && health.app !== "VoiceLedger AI") {
+          setLoadError(
+            `HTTP 401 on ${firstReason.path} (${msg}). The service on port 8000 returned /health without VoiceLedger AI identity (likely the hosted preview control-plane-api, not uvicorn app.main:app). Run uvicorn app.main:app --host 127.0.0.1 --port 8000 locally and open http://localhost:3000, or set VITE_API_TARGET to your FastAPI URL.`
+          );
+        } else {
+          setLoadError(
+            `Authorization failed (HTTP 401) on ${firstReason.path}: ${msg}. Check reverse-proxy headers or local FastAPI target.`
+          );
+        }
+      } else if (rejected.length === results.length) {
+        setLoadError(
+          `FastAPI backend unreachable on ${pathHint}(${msg}). Ensure uvicorn app.main:app is running on port 8000 (or configured VITE_API_TARGET).`
+        );
+      } else {
+        setLoadError(
+          `Some backend requests failed (${rejected.length} of ${results.length} on ${pathHint}: ${msg}).`
+        );
+      }
     }
   }, []);
 
@@ -236,8 +256,18 @@ export function App() {
           </div>
         </header>
 
-        <div className="border-b border-amber-200 bg-amber-50/70 px-4 py-1.5 text-xs font-medium text-amber-900 sm:px-6">
-          {t.demoBanner}
+        <div
+          className={`border-b px-4 py-1.5 text-xs font-medium sm:px-6 ${
+            loadError
+              ? "border-red-200 bg-red-50/80 text-red-800"
+              : "border-amber-200 bg-amber-50/70 text-amber-900"
+          }`}
+        >
+          {loadError
+            ? "Vite /api proxy error · FastAPI backend on port 8000 did not serve VoiceLedger AI data"
+            : backendStorage === "in-memory-demo"
+            ? "Hosted Preview Demo Mode (in-memory demo data, not SQLite) · Port 8000 in AI Studio belongs to control-plane-api. Run uvicorn app.main:app on port 8000 locally for Python FastAPI + SQLite."
+            : t.demoBanner}
         </div>
 
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">

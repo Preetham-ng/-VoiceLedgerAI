@@ -1,0 +1,16 @@
+﻿node_modules
+dist
+dist-client
+.venv
+.venv-*
+venv
+__pycache__
+.pytest_cache
+.git
+.env
+.env.*
+!.env.example
+data
+*.db
+*.sqlite
+*.sqlite3

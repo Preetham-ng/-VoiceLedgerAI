@@ -1,4 +1,4 @@
-import { Router, type Request, type Response } from "express";
+﻿import { Router, type Request, type Response } from "express";
 import { ZodError } from "zod";
 import { APP_NAME, APP_VERSION, SUPPORTED_LANGUAGES } from "./config.js";
 import {
@@ -42,8 +42,8 @@ export const apiRouter = Router();
 function handleError(res: Response, err: unknown): void {
   if (err instanceof ZodError) {
     res.status(422).json({
-      detail: err.errors.map((e) => `${e.path.join(".") || "body"}: ${e.message}`).join("; "),
-      errors: err.errors,
+      detail: err.issues.map((e) => `${e.path.join(".") || "body"}: ${e.message}`).join("; "),
+      errors: err.issues,
     });
     return;
   }
@@ -60,6 +60,7 @@ apiRouter.get("/health", (_req: Request, res: Response) => {
     status: "ok",
     app: APP_NAME,
     version: APP_VERSION,
+    storage: "in-memory-demo",
     supported_languages: SUPPORTED_LANGUAGES,
     counts: {
       products: db.products.length,
@@ -78,6 +79,8 @@ apiRouter.post("/voice/parse", (req: Request, res: Response) => {
       const answer = answerQuery(draft.raw_text);
       draft.answer_text = answer;
       draft.spoken_prompt = answer;
+    } else if (draft.answer_text == null) {
+      draft.answer_text = "";
     }
     db.voice_logs.push({
       id: ++db.seq.voice_logs,
@@ -286,3 +289,4 @@ apiRouter.post("/demo/reset", (req: Request, res: Response) => {
     handleError(res, err);
   }
 });
+

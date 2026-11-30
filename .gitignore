@@ -1,4 +1,4 @@
-﻿# Python cache
+# Python cache
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -33,3 +33,13 @@ logs/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Node.js dependencies
+node_modules/
+
+# Build output
+dist/
+dist-client/
+
+# Package manager logs
+npm-debug.log*

@@ -105,8 +105,18 @@ export function VoiceAssistantPage({
         language: activeLang,
         input_mode: mode,
       });
-      setDraft(parsed);
-      speakText(parsed.answer_text || parsed.spoken_prompt, activeLang);
+      const normalizedDraft: TransactionDraft = {
+        ...parsed,
+        answer_text: parsed.answer_text ?? "",
+        spoken_prompt: parsed.spoken_prompt ?? "",
+        warnings: Array.isArray(parsed.warnings) ? parsed.warnings : [],
+        items: Array.isArray(parsed.items) ? parsed.items : [],
+      };
+      setDraft(normalizedDraft);
+      const speechLine = normalizedDraft.answer_text || normalizedDraft.spoken_prompt || "";
+      if (speechLine) {
+        speakText(speechLine, activeLang);
+      }
     } catch (err) {
       setFeedback({ type: "error", text: err instanceof Error ? err.message : "Failed to parse command" });
     } finally {
@@ -399,12 +409,17 @@ export function VoiceAssistantPage({
                 <span>{draft.language}</span>
               </div>
               <p className="mt-1.5 text-sm font-medium text-slate-900">
-                {draft.answer_text || draft.spoken_prompt}
+                {(draft.answer_text ?? "") || draft.spoken_prompt || ""}
               </p>
             </div>
             <button
               type="button"
-              onClick={() => speakText(draft.answer_text || draft.spoken_prompt, draft.language)}
+              onClick={() =>
+                speakText(
+                  (draft.answer_text ?? "") || draft.spoken_prompt || "",
+                  draft.language
+                )
+              }
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
             >
               <Volume2 className="h-3.5 w-3.5" />
@@ -412,9 +427,9 @@ export function VoiceAssistantPage({
             </button>
           </div>
 
-          {draft.warnings.length > 0 && (
+          {(draft.warnings ?? []).length > 0 && (
             <div className="mt-4 space-y-1 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-              {draft.warnings.map((w, i) => (
+              {(draft.warnings ?? []).map((w, i) => (
                 <p key={i}>Warning: {w}</p>
               ))}
             </div>

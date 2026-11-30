@@ -1,0 +1,36 @@
+﻿services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    environment:
+      VOICELEDGER_HOST: 0.0.0.0
+      VOICELEDGER_PORT: 8000
+      VOICELEDGER_DATA_DIR: /app/data
+      VOICELEDGER_DB_PATH: /app/data/voiceledger.db
+      VOICELEDGER_AUTO_SEED: "true"
+    volumes:
+      - voiceledger_data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      VITE_API_TARGET: http://backend:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  voiceledger_data:

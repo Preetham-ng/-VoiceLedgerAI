@@ -256,3 +256,71 @@ def test_parsing_never_writes_to_database(demo_db: Path) -> None:
     assert before == after
     assert before_stock == after_stock
     assert before_udhaar == after_udhaar
+
+
+def test_english_and_multilingual_commands_and_safe_answer_text(demo_db: Path) -> None:
+    from app.models import TransactionDraft
+
+    sale_en = parse_to_dict(
+        "Sold 2 kg rice and 1 litre oil to Ramesh on credit",
+        language="en-IN",
+        db_path=demo_db,
+    )
+    assert sale_en["intent"] == "SALE"
+    assert sale_en["customer_name"] == "Ramesh"
+    assert sale_en["payment_mode"] == "UDHAAR"
+    assert len(sale_en["items"]) == 2
+    assert sale_en["total_amount"] == 265.0
+
+    restock_en = parse_to_dict(
+        "Restock 10 kg sugar and 5 kg rice",
+        language="en-IN",
+        db_path=demo_db,
+    )
+    assert restock_en["intent"] == "RESTOCK"
+    assert len(restock_en["items"]) == 2
+    assert restock_en["total_amount"] == 620.0
+
+    price_en = parse_to_dict(
+        "Update price of Rice to 65",
+        language="en-IN",
+        db_path=demo_db,
+    )
+    assert price_en["intent"] == "PRICE_UPDATE"
+    assert price_en["items"][0]["product_name"] == "Rice (Sona Masoori)"
+    assert price_en["new_price"] == 65.0
+
+    exp_en = parse_to_dict(
+        "Paid 500 for shop rent via UPI",
+        language="en-IN",
+        db_path=demo_db,
+    )
+    assert exp_en["intent"] == "EXPENSE"
+    assert exp_en["expense_amount"] == 500.0
+    assert exp_en["expense_category"] == "Rent"
+    assert exp_en["payment_mode"] == "UPI"
+
+    repay_en = parse_to_dict(
+        "Ramesh paid back 200 by UPI",
+        language="en-IN",
+        db_path=demo_db,
+    )
+    assert repay_en["intent"] == "UDHAAR_PAYMENT"
+    assert repay_en["customer_name"] == "Ramesh"
+    assert repay_en["repayment_amount"] == 200.0
+    assert repay_en["payment_mode"] == "UPI"
+
+    for q_text, q_lang in (
+        ("Show today's sales", "en-IN"),
+        ("What is today's profit?", "en-IN"),
+        ("कौन सा सामान खत्म है?", "hi-IN"),
+        ("ಯಾರ ಸಾಲ ಬಾಕಿ ಇದೆ?", "kn-IN"),
+    ):
+        q = parse_to_dict(q_text, language=q_lang, db_path=demo_db)
+        assert q["intent"] == "QUERY"
+        assert q["needs_confirmation"] is False
+
+    # Null answer_text must be coerced safely to empty string
+    draft_model = TransactionDraft(**{**sale_en, "answer_text": None})
+    assert draft_model.answer_text == ""
+

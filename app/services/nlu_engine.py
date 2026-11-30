@@ -154,8 +154,22 @@ def _extract_customer_name(
             )
             if stripped == normalized_text:
                 stripped = re.sub(
+                    rf"\b(?:for|to|from|customer)\s+{re.escape(cname_lower)}\b",
+                    " ",
+                    normalized_text,
+                    flags=re.IGNORECASE,
+                )
+            if stripped == normalized_text:
+                stripped = re.sub(
                     r"^\s*[^\s,\d]+\s+(?:ko|ke\s+naam\s+pe|ke|ne|ka|ge|को|ने|ಗೆ)\s*",
                     "",
+                    normalized_text,
+                    flags=re.IGNORECASE,
+                )
+            if stripped == normalized_text:
+                stripped = re.sub(
+                    rf"\b{re.escape(cname_lower)}\s+(?:ko|ke\s+naam\s+pe|ke|ne|ka|ge)\b",
+                    " ",
                     normalized_text,
                     flags=re.IGNORECASE,
                 )
@@ -321,9 +335,11 @@ def _match_product(
 
     # Remove action noise words before matching
     noise = {
-        "diya", "diye", "liya", "liye", "becha", "bechi", "sold", "sell",
+        "diya", "diye", "liya", "liye", "becha", "bechi", "sold", "sell", "sale",
         "stock", "mein", "me", "add", "karo", "kardo", "haaki", "haki",
         "hakri", "likh", "do", "bareyiri", "maadi", "kharida", "ge",
+        "restock", "restocked", "purchase", "purchased", "received", "got",
+        "on", "for", "to", "from", "with", "via", "by", "please", "give", "gave",
         "दिया", "लिया", "बेचा", "स्टॉक", "में", "जोड़ो",
         "ಕೊಟ್ಟೆ", "ಮಾರಿದೆ", "ಹಾಕಿ", "ಬರೆಯಿರಿ",
     }
@@ -436,6 +452,9 @@ def _parse_single_item_chunk(
         "diya", "diye", "liya", "liye", "becha", "bechi", "sold", "sell", "sale",
         "stock", "mein", "me", "add", "karo", "kardo", "haaki", "haki", "hakri",
         "likh", "do", "bareyiri", "maadi", "kharida", "ge", "ka", "ki", "ke",
+        "restock", "restocked", "purchase", "purchased", "received", "got",
+        "on", "with", "via", "by", "from", "to", "the", "a", "an", "please",
+        "give", "gave", "bought", "buy",
         "of", "for", "packets", "packet", "pieces", "piece",
         "दिया", "लिया", "बेचा", "स्टॉक", "में", "जोड़ो", "लिख", "दो",
         "ಕೊಟ್ಟೆ", "ಮಾರಿದೆ", "ಹಾಕಿ", "ಬರೆಯಿರಿ", "ಸಾಲ",
@@ -601,7 +620,8 @@ def _parse_expense(normalized_text: str) -> tuple[str, str, float, str, list[str
     title_text = re.sub(rf"\b{_NUM_RE}\b", " ", normalized_text)
     strip_words = (
         r"\b(?:rs|rupees|rupaye|rupaayi|cash|upi|phonepe|gpay|paytm|paid|kharch|kharcha|kharchu|"
-        r"expense|hua|aayitu|se|bhara|diya|mein|me|रुपये|रुपए|खर्च|खर्चा|हुआ|भरा|ರೂಪಾಯಿ|ಖರ್ಚು|ಆಯಿತು)\b"
+        r"expense|hua|aayitu|se|bhara|diya|mein|me|for|via|by|from|to|on|the|"
+        r"रुपये|रुपए|खर्च|खर्चा|हुआ|भरा|के|लिए|ರೂಪಾಯಿ|ಖರ್ಚು|ಆಯಿತು|ಗೆ)\b"
     )
     title_text = re.sub(strip_words, " ", title_text, flags=re.IGNORECASE)
     title_text = _clean_phrase(title_text)
@@ -659,7 +679,7 @@ def _parse_price_update(
     stripped = re.sub(rf"\b{_NUM_RE}\b", " ", items_text)
     stripped = re.sub(
         r"\b(?:ka|ki|ke|rate|price|daam|dam|bhav|bele|keemat|kimat|kar|do|kardo|maadi|madi|set|update|change|"
-        r"badhao|ghatao|rs|rupees|rupaye|rupaayi|kilo|kg|litre|packet|to|per|"
+        r"badhao|ghatao|rs|rupees|rupaye|rupaayi|kilo|kg|litre|packet|to|per|of|the|new|selling|make|please|for|"
         r"का|की|के|रेट|दाम|भाव|कीमत|कर|दो|रुपये|ಬೆಲೆ|ರೇಟ್|ಮಾಡಿ|ರೂಪಾಯಿ)\b",
         " ",
         stripped,

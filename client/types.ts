@@ -193,7 +193,7 @@ export interface TransactionDraft {
   new_price: number | null;
   needs_confirmation: boolean;
   spoken_prompt: string;
-  answer_text: string;
+  answer_text?: string | null;
   warnings: string[];
   raw_text: string;
 }

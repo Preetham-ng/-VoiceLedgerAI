@@ -472,7 +472,7 @@ export const TRANSLATIONS: Record<UiLang, Translations> = {
       allHealthy: "All items are above low-stock thresholds.",
       backendNoteTitle: "Python FastAPI & SQLite Connection",
       backendNoteBody:
-        "Frontend /api requests proxy to Python FastAPI + SQLite on http://127.0.0.1:8000. Core voice parse, sales, udhaar payment, restock, and expense endpoints are active in app/main.py; remaining read/report endpoints return 404 until added to the Python backend.",
+        "All frontend /api requests proxy to Python FastAPI + SQLite on http://127.0.0.1:8000 (or VITE_API_TARGET), covering dashboard summary, growth insights, products, customers, Udhaar ledger, transactions, expenses, voice parse, sales, repayments, and restocking.",
       resetDemoBtn: "Reset Demo Data",
       confirmReset: "Confirm Reset",
       cancel: "Cancel",
@@ -710,7 +710,7 @@ export const TRANSLATIONS: Record<UiLang, Translations> = {
       allHealthy: "सभी आइटम पर्याप्त स्टॉक में हैं।",
       backendNoteTitle: "Python FastAPI और SQLite कनेक्शन",
       backendNoteBody:
-        "फ्रंटएंड के /api अनुरोध http://127.0.0.1:8000 पर Python FastAPI + SQLite को प्रॉक्सी किए जाते हैं। वॉइस पार्स, बिक्री, उधार भुगतान, रीस्टॉक और खर्च एंडपॉइंट app/main.py में सक्रिय हैं।",
+        "फ्रंटएंड के सभी /api अनुरोध http://127.0.0.1:8000 (या VITE_API_TARGET) पर Python FastAPI + SQLite को प्रॉक्सी किए जाते हैं, जिसमें डैशबोर्ड, इनसाइट्स, इन्वेंटरी, ग्राहक, उधार, लेन-देन, खर्च और वॉइस पार्स शामिल हैं।",
       resetDemoBtn: "डेमो डेटा रीसेट करें",
       confirmReset: "रीसेट की पुष्टि करें",
       cancel: "रद्द करें",
@@ -948,7 +948,7 @@ export const TRANSLATIONS: Record<UiLang, Translations> = {
       allHealthy: "ಎಲ್ಲಾ ವಸ್ತುಗಳು ಕನಿಷ್ಠ ಮಿತಿಗಿಂತ ಹೆಚ್ಚಿವೆ.",
       backendNoteTitle: "Python FastAPI ಮತ್ತು SQLite ಸಂಪರ್ಕ",
       backendNoteBody:
-        "ಫ್ರಂಟ್‌ಎಂಡ್ /api ವಿನಂತಿಗಳು http://127.0.0.1:8000 ನಲ್ಲಿರುವ Python FastAPI + SQLite ಗೆ ಪ್ರಾಕ್ಸಿ ಆಗುತ್ತವೆ. ಧ್ವನಿ ಪಾರ್ಸ್, ಮಾರಾಟ, ಸಾಲ ಮರುಪಾವತಿ, ಮರುದಾಸ್ತಾನು ಮತ್ತು ವೆಚ್ಚ ಎಂಡ್‌ಪಾಯಿಂಟ್‌ಗಳು app/main.py ನಲ್ಲಿ ಸಕ್ರಿಯವಾಗಿವೆ.",
+        "ಫ್ರಂಟ್‌ಎಂಡ್‌ನ ಎಲ್ಲಾ /api ವಿನಂತಿಗಳು http://127.0.0.1:8000 (ಅಥವಾ VITE_API_TARGET) ನಲ್ಲಿರುವ Python FastAPI + SQLite ಗೆ ಪ್ರಾಕ್ಸಿ ಆಗುತ್ತವೆ — ಡ್ಯಾಶ್‌ಬೋರ್ಡ್, ಒಳನೋಟಗಳು, ದಾಸ್ತಾನು, ಗ್ರಾಹಕರು, ಸಾಲ, ವಹಿವಾಟು, ವೆಚ್ಚ ಮತ್ತು ಧ್ವನಿ ಪಾರ್ಸ್ ಒಳಗೊಂಡಿವೆ.",
       resetDemoBtn: "ಡೆಮೋ ಡೇಟಾ ಮರುಹೊಂದಿಸಿ",
       confirmReset: "ಮರುಹೊಂದಿಸಲು ದೃಢೀಕರಿಸಿ",
       cancel: "ರದ್ದುಮಾಡಿ",

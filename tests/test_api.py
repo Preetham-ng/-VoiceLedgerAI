@@ -316,3 +316,33 @@ def test_demo_reset_endpoint_requires_explicit_confirmation(
     assert body["products_seeded"] == 12
     assert body["customers_seeded"] == 5
     assert len(client.get("/customers").json()) == 5
+
+
+def test_all_public_business_endpoints_accessible_without_auth_header(
+    api_client: tuple[TestClient, Path],
+) -> None:
+    """Verify no accidental 401 auth gate blocks local kirana dashboard/API endpoints."""
+    client, _ = api_client
+
+    for endpoint in [
+        "/",
+        "/health",
+        "/dashboard/summary?days=7",
+        "/growth/insights",
+        "/products",
+        "/customers",
+        "/customers/1/history",
+        "/udhaar/ledger?limit=100",
+        "/transactions?limit=100",
+        "/transactions/1",
+        "/expenses?limit=100",
+    ]:
+        res = client.get(endpoint)
+        assert res.status_code == 200, f"{endpoint} returned {res.status_code}: {res.text}"
+
+    r_voice = client.post(
+        "/voice/parse",
+        json={"text": "today total sales", "language": "en-IN", "input_mode": "MANUAL_TEXT"},
+    )
+    assert r_voice.status_code == 200
+

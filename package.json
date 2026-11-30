@@ -4,7 +4,7 @@
   "description": "Voice-first AI business assistant for small Indian kirana shops.",
   "type": "module",
   "scripts": {
-    "dev": "vite --bypass-lock",
+    "dev": "tsx server.ts",
     "build": "vite build && tsc",
     "start": "NODE_ENV=production node dist/server.js",
     "lint": "tsc --noEmit && tsc -p tsconfig.client.json --noEmit"

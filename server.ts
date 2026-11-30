@@ -1,4 +1,4 @@
-import express from "express";
+import express, { type Request, type Response } from "express";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,14 +10,82 @@ import { seedDemoData } from "./src/store.js";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-async function startServer() {
-  if (AUTO_SEED_DEMO) {
-    seedDemoData(false);
+const explicitApiTarget = process.env.VITE_API_TARGET?.trim() || "";
+const isHostedPreviewContainer = Boolean(
+  process.env.CONTROL_PLANE_PORT || process.env.K_SERVICE
+);
+const useHostedPreviewDemo = isHostedPreviewContainer && !explicitApiTarget;
+const fastApiTarget = (explicitApiTarget || "http://127.0.0.1:8000").replace(/\/+$/, "");
+
+async function proxyToFastApi(req: Request, res: Response): Promise<void> {
+  const upstreamPath = req.originalUrl.replace(/^\/api(?=\/|$)/, "") || "/";
+  const targetUrl = `${fastApiTarget}${upstreamPath}`;
+
+  const headers = new Headers();
+  for (const [key, value] of Object.entries(req.headers)) {
+    const lower = key.toLowerCase();
+    if (
+      value === undefined ||
+      lower === "host" ||
+      lower === "connection" ||
+      lower === "content-length" ||
+      lower === "transfer-encoding"
+    ) {
+      continue;
+    }
+    headers.set(key, Array.isArray(value) ? value.join(", ") : value);
   }
 
+  let body: Uint8Array | undefined;
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    const buf = Buffer.concat(chunks);
+    if (buf.length > 0) {
+      body = new Uint8Array(buf);
+    }
+  }
+
+  try {
+    const upstream = await fetch(targetUrl, {
+      method: req.method,
+      headers,
+      body: body as BodyInit | undefined,
+    });
+    res.status(upstream.status);
+    upstream.headers.forEach((val, key) => {
+      const lower = key.toLowerCase();
+      if (lower === "transfer-encoding" || lower === "connection" || lower === "content-encoding") {
+        return;
+      }
+      res.setHeader(key, val);
+    });
+    const payload = Buffer.from(await upstream.arrayBuffer());
+    res.send(payload);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Connection error";
+    res.status(502).json({
+      detail: `Cannot reach Python FastAPI backend at ${fastApiTarget} (${msg}). Start uvicorn app.main:app --host 127.0.0.1 --port 8000.`,
+    });
+  }
+}
+
+async function startServer() {
   const app = express();
-  app.use(express.json());
-  app.use("/api", apiRouter);
+
+  if (useHostedPreviewDemo) {
+    if (AUTO_SEED_DEMO) {
+      seedDemoData(false);
+    }
+    app.use(express.json());
+    app.use("/api", apiRouter);
+  } else {
+    app.use("/api", (req, res) => {
+      void proxyToFastApi(req, res);
+    });
+  }
 
   const isProd = process.env.NODE_ENV === "production";
   if (isProd) {
@@ -44,7 +112,10 @@ async function startServer() {
   }
 
   app.listen(PORT, HOST, () => {
-    console.log(`${APP_NAME} running on http://${HOST}:${PORT}`);
+    const mode = useHostedPreviewDemo
+      ? "hosted-preview-demo (in-memory; port 8000 reserved by AI Studio control-plane)"
+      : `proxying /api -> ${fastApiTarget}`;
+    console.log(`${APP_NAME} running on http://${HOST}:${PORT} [${mode}]`);
   });
 }
 

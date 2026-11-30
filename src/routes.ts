@@ -60,6 +60,7 @@ apiRouter.get("/health", (_req: Request, res: Response) => {
     status: "ok",
     app: APP_NAME,
     version: APP_VERSION,
+    storage: "in-memory-demo",
     supported_languages: SUPPORTED_LANGUAGES,
     counts: {
       products: db.products.length,
@@ -78,6 +79,8 @@ apiRouter.post("/voice/parse", (req: Request, res: Response) => {
       const answer = answerQuery(draft.raw_text);
       draft.answer_text = answer;
       draft.spoken_prompt = answer;
+    } else if (draft.answer_text == null) {
+      draft.answer_text = "";
     }
     db.voice_logs.push({
       id: ++db.seq.voice_logs,

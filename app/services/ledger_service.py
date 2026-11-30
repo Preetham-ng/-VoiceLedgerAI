@@ -10,6 +10,9 @@ from typing import Any
 from app.database import current_timestamp, db_transaction, get_connection
 from app.models import (
     CommitItemInput,
+    ExpenseCreateRequest,
+    ExpenseOut,
+    RestockCommitRequest,
     SaleCommitRequest,
     TransactionItemOut,
     TransactionOut,
@@ -482,6 +485,7 @@ def commit_sale(
             raise LedgerError(f"Committed transaction {tx_id} could not be loaded.")
         return committed
 
+
 def _check_udhaar_payment_idempotency(
     conn: sqlite3.Connection,
     request: UdhaarPaymentCommitRequest,
@@ -634,3 +638,328 @@ def commit_udhaar_payment(
         if committed is None:
             raise LedgerError(f"Committed transaction {tx_id} could not be loaded.")
         return committed
+
+
+def _check_restock_idempotency(
+    conn: sqlite3.Connection,
+    request: RestockCommitRequest,
+) -> TransactionOut | None:
+    """Verify client_request_id across expenses and transactions for RESTOCK."""
+    exp_row = conn.execute(
+        "SELECT id FROM expenses WHERE client_request_id = ?",
+        (request.client_request_id,),
+    ).fetchone()
+    if exp_row is not None:
+        raise LedgerConflictError(
+            f"client_request_id '{request.client_request_id}' is already used by an expense."
+        )
+
+    tx_row = conn.execute(
+        "SELECT id, type FROM transactions WHERE client_request_id = ?",
+        (request.client_request_id,),
+    ).fetchone()
+    if tx_row is None:
+        return None
+
+    if tx_row["type"] != "RESTOCK":
+        raise LedgerConflictError(
+            f"client_request_id '{request.client_request_id}' is already used by a {tx_row['type']} transaction."
+        )
+
+    existing = _fetch_transaction_out(conn, int(tx_row["id"]), idempotent_replay=True)
+    if existing is None:
+        raise LedgerError(f"Committed transaction {tx_row['id']} could not be loaded.")
+
+    payload_matches = (
+        existing.payment_mode == request.payment_mode
+        and existing.raw_voice_text == request.raw_voice_text
+        and existing.notes == request.note
+        and len(existing.items) == len(request.items)
+        and all(
+            ex_item.product_id == int(req_item.product_id)
+            and ex_item.quantity == to_qty(req_item.quantity)
+            and (req_item.cost_price is None or ex_item.cost_price == to_money(req_item.cost_price))
+            for ex_item, req_item in zip(existing.items, request.items)
+        )
+    )
+
+    if not payload_matches:
+        raise LedgerConflictError(
+            f"client_request_id '{request.client_request_id}' was already committed with a different payload."
+        )
+
+    return existing
+
+
+def commit_restock(
+    request: RestockCommitRequest,
+    db_path: Path | None = None,
+) -> TransactionOut:
+    """Validate and atomically record inventory restocking (CASH or UPI)."""
+    if request.payment_mode not in ("CASH", "UPI"):
+        raise LedgerValidationError(
+            f"Unsupported restock payment mode: {request.payment_mode}. Use CASH or UPI."
+        )
+
+    if not request.items:
+        raise LedgerValidationError("Restock must contain at least one item.")
+
+    with db_transaction(db_path) as conn:
+        now = current_timestamp()
+
+        replay = _check_restock_idempotency(conn, request)
+        if replay is not None:
+            return replay
+
+        product_cache: dict[int, sqlite3.Row] = {}
+        aggregated_qty: dict[int, Decimal] = {}
+        updated_cost_prices: dict[int, Decimal] = {}
+        resolved_lines: list[dict[str, Any]] = []
+
+        for item in request.items:
+            pid = int(item.product_id)
+            if pid not in product_cache:
+                row = conn.execute(
+                    """
+                    SELECT id, name, unit, cost_price, selling_price, stock_qty
+                    FROM products
+                    WHERE id = ?
+                    """,
+                    (pid,),
+                ).fetchone()
+                if row is None:
+                    raise LedgerNotFoundError(f"Product ID {pid} does not exist.")
+                product_cache[pid] = row
+
+            prod = product_cache[pid]
+            qty = to_qty(item.quantity)
+            if qty <= Decimal("0.000"):
+                raise LedgerValidationError(
+                    f"Quantity for '{prod['name']}' must be greater than 0."
+                )
+
+            if item.cost_price is not None:
+                effective_cost = to_money(item.cost_price)
+                updated_cost_prices[pid] = effective_cost
+            else:
+                effective_cost = updated_cost_prices.get(pid, to_money(prod["cost_price"]))
+
+            line_total = to_money(qty * effective_cost)
+            aggregated_qty[pid] = to_qty(aggregated_qty.get(pid, Decimal("0.000")) + qty)
+
+            resolved_lines.append(
+                {
+                    "product_id": pid,
+                    "product_name": str(prod["name"]),
+                    "unit": str(prod["unit"]),
+                    "quantity": qty,
+                    "effective_cost": effective_cost,
+                    "line_total": line_total,
+                }
+            )
+
+        total_amount = to_money(
+            sum((line["line_total"] for line in resolved_lines), Decimal("0.00"))
+        )
+
+        # Atomically increase stock (rounded to 3 decimals) and update cost_price if supplied
+        for pid, add_qty in aggregated_qty.items():
+            if pid in updated_cost_prices:
+                cur = conn.execute(
+                    """
+                    UPDATE products
+                    SET stock_qty = ROUND(stock_qty + ?, 3), cost_price = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (float(add_qty), float(updated_cost_prices[pid]), now, pid),
+                )
+            else:
+                cur = conn.execute(
+                    """
+                    UPDATE products
+                    SET stock_qty = ROUND(stock_qty + ?, 3), updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (float(add_qty), now, pid),
+                )
+            if cur.rowcount != 1:
+                raise LedgerError(f"Failed to update stock for product ID {pid}.")
+
+        tx_cur = conn.execute(
+            """
+            INSERT INTO transactions (
+                client_request_id, type, customer_id, total_amount, paid_amount,
+                udhaar_amount, payment_mode, estimated_profit, raw_voice_text, notes, created_at
+            ) VALUES (?, 'RESTOCK', NULL, ?, ?, 0, ?, 0, ?, ?, ?)
+            """,
+            (
+                request.client_request_id,
+                float(total_amount),
+                float(total_amount),
+                request.payment_mode,
+                request.raw_voice_text,
+                request.note,
+                now,
+            ),
+        )
+        tx_id = int(tx_cur.lastrowid)
+
+        for line in resolved_lines:
+            conn.execute(
+                """
+                INSERT INTO transaction_items (
+                    transaction_id, product_id, product_name, unit,
+                    quantity, unit_price, cost_price, line_total
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    tx_id,
+                    line["product_id"],
+                    line["product_name"],
+                    line["unit"],
+                    float(line["quantity"]),
+                    float(line["effective_cost"]),
+                    float(line["effective_cost"]),
+                    float(line["line_total"]),
+                ),
+            )
+
+        committed = _fetch_transaction_out(conn, tx_id, idempotent_replay=False)
+        if committed is None:
+            raise LedgerError(f"Committed transaction {tx_id} could not be loaded.")
+        return committed
+
+
+def _row_to_expense_out(row: sqlite3.Row, idempotent_replay: bool = False) -> ExpenseOut:
+    """Convert a SQLite expenses row into an ExpenseOut model."""
+    return ExpenseOut(
+        id=int(row["id"]),
+        client_request_id=row["client_request_id"],
+        title=str(row["title"]),
+        category=str(row["category"]),
+        amount=to_money(row["amount"]),
+        payment_mode=row["payment_mode"],
+        raw_voice_text=str(row["raw_voice_text"] or ""),
+        created_at=str(row["created_at"]),
+        idempotent_replay=idempotent_replay,
+    )
+
+
+def _check_expense_idempotency(
+    conn: sqlite3.Connection,
+    request: ExpenseCreateRequest,
+    title: str,
+    category: str,
+    amount: Decimal,
+) -> ExpenseOut | None:
+    """Verify client_request_id across transactions and expenses for EXPENSE."""
+    tx_row = conn.execute(
+        "SELECT id, type FROM transactions WHERE client_request_id = ?",
+        (request.client_request_id,),
+    ).fetchone()
+    if tx_row is not None:
+        raise LedgerConflictError(
+            f"client_request_id '{request.client_request_id}' is already used by a {tx_row['type']} transaction."
+        )
+
+    exp_row = conn.execute(
+        """
+        SELECT id, client_request_id, title, category, amount, payment_mode, raw_voice_text, created_at
+        FROM expenses
+        WHERE client_request_id = ?
+        """,
+        (request.client_request_id,),
+    ).fetchone()
+    if exp_row is None:
+        return None
+
+    existing = _row_to_expense_out(exp_row, idempotent_replay=True)
+    payload_matches = (
+        existing.title == title
+        and existing.category == category
+        and existing.amount == amount
+        and existing.payment_mode == request.payment_mode
+        and existing.raw_voice_text == request.raw_voice_text
+    )
+    if not payload_matches:
+        raise LedgerConflictError(
+            f"client_request_id '{request.client_request_id}' was already committed with a different payload."
+        )
+    return existing
+
+
+def record_expense(
+    request: ExpenseCreateRequest,
+    db_path: Path | None = None,
+) -> ExpenseOut:
+    """Validate and atomically record a daily shop operating expense (CASH or UPI)."""
+    if request.payment_mode not in ("CASH", "UPI"):
+        raise LedgerValidationError(
+            f"Unsupported expense payment mode: {request.payment_mode}. Use CASH or UPI."
+        )
+
+    title = request.title.strip()
+    if not title:
+        raise LedgerValidationError("Expense title cannot be empty.")
+
+    category = request.category.strip() or "Shop Operations"
+    amount = to_money(request.amount)
+    if amount <= Decimal("0.00"):
+        raise LedgerValidationError("Expense amount must be greater than 0.")
+
+    with db_transaction(db_path) as conn:
+        now = current_timestamp()
+
+        replay = _check_expense_idempotency(conn, request, title, category, amount)
+        if replay is not None:
+            return replay
+
+        cur = conn.execute(
+            """
+            INSERT INTO expenses (
+                client_request_id, title, category, amount, payment_mode, raw_voice_text, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                request.client_request_id,
+                title,
+                category,
+                float(amount),
+                request.payment_mode,
+                request.raw_voice_text,
+                now,
+            ),
+        )
+        exp_id = int(cur.lastrowid)
+        row = conn.execute(
+            """
+            SELECT id, client_request_id, title, category, amount, payment_mode, raw_voice_text, created_at
+            FROM expenses
+            WHERE id = ?
+            """,
+            (exp_id,),
+        ).fetchone()
+        if row is None:
+            raise LedgerError(f"Committed expense {exp_id} could not be loaded.")
+        return _row_to_expense_out(row, idempotent_replay=False)
+
+
+def list_expenses(
+    limit: int = 50,
+    db_path: Path | None = None,
+) -> list[ExpenseOut]:
+    """List recent daily shop expenses ordered newest-first."""
+    conn = get_connection(db_path)
+    try:
+        rows = conn.execute(
+            """
+            SELECT id, client_request_id, title, category, amount, payment_mode, raw_voice_text, created_at
+            FROM expenses
+            ORDER BY created_at DESC, id DESC
+            LIMIT ?
+            """,
+            (max(1, int(limit)),),
+        ).fetchall()
+        return [_row_to_expense_out(r, idempotent_replay=False) for r in rows]
+    finally:
+        conn.close()

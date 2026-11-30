@@ -8,15 +8,24 @@ from pydantic import ValidationError
 import pytest
 
 from app.database import db_transaction, get_connection
-from app.models import CommitItemInput, SaleCommitRequest, UdhaarPaymentCommitRequest
+from app.models import (
+    CommitItemInput,
+    ExpenseCreateRequest,
+    RestockCommitRequest,
+    SaleCommitRequest,
+    UdhaarPaymentCommitRequest,
+)
 from app.seed import seed_demo_data
 from app.services.ledger_service import (
     LedgerConflictError,
     LedgerNotFoundError,
     LedgerValidationError,
+    commit_restock,
     commit_sale,
     commit_udhaar_payment,
     get_transaction_by_id,
+    list_expenses,
+    record_expense,
 )
 
 
@@ -773,6 +782,280 @@ def test_udhaar_repayment_idempotency_and_conflicts(demo_db: Path) -> None:
                 payment_mode="CASH",
             ),
             db_path=demo_db,
+        )
+
+    assert _snapshot_db(demo_db) == snap_after_first
+
+
+def test_restock_single_multi_duplicate_fractional_and_cost_update(demo_db: Path) -> None:
+    rice_id = _product_id(demo_db, "Rice (Sona Masoori)")  # stock 32, cost 48, sell 60
+    dal_id = _product_id(demo_db, "Toor Dal")              # stock 4, cost 118, sell 145
+
+    conn = get_connection(demo_db)
+    udhaar_before = {
+        r["name"]: float(r["total_udhaar"])
+        for r in conn.execute("SELECT name, total_udhaar FROM customers ORDER BY id").fetchall()
+    }
+    ledger_count_before = conn.execute("SELECT COUNT(*) FROM udhaar_ledger").fetchone()[0]
+    conn.close()
+
+    # Single product with fractional quantity and retained cost price
+    tx1 = commit_restock(
+        RestockCommitRequest(
+            client_request_id="restock-single-1",
+            payment_mode="CASH",
+            items=[CommitItemInput(product_id=dal_id, quantity=2.5)],
+            raw_voice_text="2.5 kg dal stock add",
+            note="Local mandi",
+        ),
+        db_path=demo_db,
+    )
+    assert tx1.type == "RESTOCK"
+    assert tx1.customer_id is None
+    assert tx1.payment_mode == "CASH"
+    assert tx1.total_amount == Decimal("295.00")  # 2.5 * 118.00
+    assert tx1.paid_amount == Decimal("295.00")
+    assert tx1.udhaar_amount == Decimal("0.00")
+    assert tx1.estimated_profit == Decimal("0.00")
+    assert tx1.items[0].unit_price == Decimal("118.00")
+    assert tx1.items[0].cost_price == Decimal("118.00")
+
+    # Multi-product + duplicate product_id + optional cost_price update (selling_price unchanged)
+    tx2 = commit_restock(
+        RestockCommitRequest(
+            client_request_id="restock-multi-2",
+            payment_mode="UPI",
+            items=[
+                CommitItemInput(product_id=rice_id, quantity=0.1, cost_price=50),
+                CommitItemInput(product_id=rice_id, quantity=0.2),
+                CommitItemInput(product_id=dal_id, quantity=1.0, cost_price=120),
+            ],
+            note="UPI wholesale restock",
+        ),
+        db_path=demo_db,
+    )
+    assert tx2.payment_mode == "UPI"
+    assert len(tx2.items) == 3  # Preserves each submitted line separately
+    # 0.1*50 (5.00) + 0.2*50 (10.00) + 1.0*120 (120.00) = 135.00
+    assert tx2.total_amount == Decimal("135.00")
+
+    conn = get_connection(demo_db)
+    rice_row = conn.execute(
+        "SELECT stock_qty, cost_price, selling_price FROM products WHERE id = ?",
+        (rice_id,),
+    ).fetchone()
+    dal_row = conn.execute(
+        "SELECT stock_qty, cost_price, selling_price FROM products WHERE id = ?",
+        (dal_id,),
+    ).fetchone()
+    udhaar_after = {
+        r["name"]: float(r["total_udhaar"])
+        for r in conn.execute("SELECT name, total_udhaar FROM customers ORDER BY id").fetchall()
+    }
+    ledger_count_after = conn.execute("SELECT COUNT(*) FROM udhaar_ledger").fetchone()[0]
+    conn.close()
+
+    assert Decimal(str(rice_row["stock_qty"])) == Decimal("32.3")
+    assert Decimal(str(rice_row["cost_price"])) == Decimal("50.00")
+    assert Decimal(str(rice_row["selling_price"])) == Decimal("60.00")  # Unchanged
+    assert Decimal(str(dal_row["stock_qty"])) == Decimal("7.5")
+    assert Decimal(str(dal_row["cost_price"])) == Decimal("120.00")
+    assert Decimal(str(dal_row["selling_price"])) == Decimal("145.00")  # Unchanged
+    assert udhaar_after == udhaar_before
+    assert ledger_count_after == ledger_count_before
+
+
+def test_restock_validation_errors_and_rollback(demo_db: Path) -> None:
+    rice_id = _product_id(demo_db, "Rice (Sona Masoori)")
+    before = _snapshot_db(demo_db)
+
+    # Invalid payment mode rejected by Pydantic
+    with pytest.raises(ValidationError):
+        RestockCommitRequest(
+            client_request_id="restock-bad-mode",
+            payment_mode="UDHAAR",  # type: ignore[arg-type]
+            items=[CommitItemInput(product_id=rice_id, quantity=5)],
+        )
+
+    # Unknown product in second item rolls back first item's stock & cost_price
+    with pytest.raises(LedgerNotFoundError, match="does not exist"):
+        commit_restock(
+            RestockCommitRequest(
+                client_request_id="restock-rollback-1",
+                payment_mode="CASH",
+                items=[
+                    CommitItemInput(product_id=rice_id, quantity=5, cost_price=55),
+                    CommitItemInput(product_id=99999, quantity=2),
+                ],
+            ),
+            db_path=demo_db,
+        )
+
+    assert _snapshot_db(demo_db) == before
+
+
+def test_restock_idempotency_and_conflicts(demo_db: Path) -> None:
+    rice_id = _product_id(demo_db, "Rice (Sona Masoori)")
+    req = RestockCommitRequest(
+        client_request_id="restock-idem-001",
+        payment_mode="CASH",
+        items=[CommitItemInput(product_id=rice_id, quantity=4, cost_price=49)],
+        raw_voice_text="4 kg rice restock at 49",
+        note="Morning mandi",
+    )
+
+    first = commit_restock(req, db_path=demo_db)
+    assert first.idempotent_replay is False
+    snap_after_first = _snapshot_db(demo_db)
+
+    # Exact replay returns original transaction with idempotent_replay=True
+    replay = commit_restock(req, db_path=demo_db)
+    assert replay.id == first.id
+    assert replay.idempotent_replay is True
+    assert replay.total_amount == Decimal("196.00")
+    assert _snapshot_db(demo_db) == snap_after_first
+
+    # Different payload with same client_request_id -> LedgerConflictError
+    with pytest.raises(LedgerConflictError, match="different payload"):
+        commit_restock(
+            RestockCommitRequest(
+                client_request_id="restock-idem-001",
+                payment_mode="CASH",
+                items=[CommitItemInput(product_id=rice_id, quantity=5, cost_price=49)],
+                raw_voice_text="4 kg rice restock at 49",
+                note="Morning mandi",
+            ),
+            db_path=demo_db,
+        )
+
+    # Reused ID from SALE, UDHAAR_PAYMENT, and EXPENSE -> LedgerConflictError
+    for used_id, label in (
+        ("seed-sale-1", "SALE"),
+        ("seed-repay-1", "UDHAAR_PAYMENT"),
+        ("seed-exp-1", "expense"),
+    ):
+        with pytest.raises(LedgerConflictError, match=label):
+            commit_restock(
+                RestockCommitRequest(
+                    client_request_id=used_id,
+                    payment_mode="CASH",
+                    items=[CommitItemInput(product_id=rice_id, quantity=1)],
+                ),
+                db_path=demo_db,
+            )
+
+    assert _snapshot_db(demo_db) == snap_after_first
+
+
+def test_record_and_list_expenses_cash_and_upi(demo_db: Path) -> None:
+    before = _snapshot_db(demo_db)
+
+    exp1 = record_expense(
+        ExpenseCreateRequest(
+            client_request_id="exp-cash-001",
+            title="  Shop Broom & Bags  ",
+            category="Shop Operations",
+            amount=125.5,
+            payment_mode="CASH",
+            raw_voice_text="125.50 shop bags cash",
+        ),
+        db_path=demo_db,
+    )
+    exp2 = record_expense(
+        ExpenseCreateRequest(
+            client_request_id="exp-upi-002",
+            title="Internet Recharge",
+            category="Utilities",
+            amount=399,
+            payment_mode="UPI",
+        ),
+        db_path=demo_db,
+    )
+
+    assert exp1.title == "Shop Broom & Bags"
+    assert exp1.amount == Decimal("125.50")
+    assert exp1.payment_mode == "CASH"
+    assert exp1.idempotent_replay is False
+
+    assert exp2.category == "Utilities"
+    assert exp2.amount == Decimal("399.00")
+    assert exp2.payment_mode == "UPI"
+
+    # Expenses do not alter product stock or customer udhaar
+    after = _snapshot_db(demo_db)
+    assert after["stocks"] == before["stocks"]
+    assert after["udhaars"] == before["udhaars"]
+    assert after["counts"]["expenses"] == before["counts"]["expenses"] + 2
+
+    all_expenses = list_expenses(limit=10, db_path=demo_db)
+    assert len(all_expenses) == before["counts"]["expenses"] + 2
+    assert {e.id for e in all_expenses[:2]} >= {exp1.id, exp2.id}
+
+
+def test_expense_idempotency_conflicts_and_validation(demo_db: Path) -> None:
+    req = ExpenseCreateRequest(
+        client_request_id="exp-idem-001",
+        title="Electricity Bill",
+        category="Utilities",
+        amount=450,
+        payment_mode="UPI",
+        raw_voice_text="Bijli bill 450 UPI",
+    )
+    first = record_expense(req, db_path=demo_db)
+    snap_after_first = _snapshot_db(demo_db)
+
+    # Exact replay returns original ExpenseOut with idempotent_replay=True
+    replay = record_expense(req, db_path=demo_db)
+    assert replay.id == first.id
+    assert replay.idempotent_replay is True
+    assert replay.amount == Decimal("450.00")
+    assert _snapshot_db(demo_db) == snap_after_first
+
+    # Same ID with different payload -> LedgerConflictError
+    with pytest.raises(LedgerConflictError, match="different payload"):
+        record_expense(
+            ExpenseCreateRequest(
+                client_request_id="exp-idem-001",
+                title="Electricity Bill",
+                category="Utilities",
+                amount=500,
+                payment_mode="UPI",
+                raw_voice_text="Bijli bill 450 UPI",
+            ),
+            db_path=demo_db,
+        )
+
+    # Reused ID from SALE, UDHAAR_PAYMENT, and RESTOCK -> LedgerConflictError
+    for used_id, tx_type in (
+        ("seed-sale-1", "SALE"),
+        ("seed-repay-1", "UDHAAR_PAYMENT"),
+        ("seed-restock-1", "RESTOCK"),
+    ):
+        with pytest.raises(LedgerConflictError, match=tx_type):
+            record_expense(
+                ExpenseCreateRequest(
+                    client_request_id=used_id,
+                    title="Duplicate Test",
+                    amount=100,
+                    payment_mode="CASH",
+                ),
+                db_path=demo_db,
+            )
+
+    # Invalid expense inputs rejected by Pydantic
+    with pytest.raises(ValidationError):
+        ExpenseCreateRequest(
+            client_request_id="exp-bad-amt",
+            title="Zero Expense",
+            amount=0,
+            payment_mode="CASH",
+        )
+    with pytest.raises(ValidationError):
+        ExpenseCreateRequest(
+            client_request_id="exp-bad-mode",
+            title="Udhaar Expense",
+            amount=100,
+            payment_mode="UDHAAR",  # type: ignore[arg-type]
         )
 
     assert _snapshot_db(demo_db) == snap_after_first

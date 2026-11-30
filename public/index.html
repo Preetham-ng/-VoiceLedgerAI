@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VoiceLedger AI</title>
+    <meta
+      name="description"
+      content="Voice-first AI business assistant for small Indian kirana shops."
+    />
+    <meta property="og:title" content="VoiceLedger AI" />
+    <meta
+      property="og:description"
+      content="Voice-first AI business assistant for small Indian kirana shops."
+    />
+    <style>
+      :root {
+        --bg: #f6f7f9;
+        --card: #ffffff;
+        --text: #111827;
+        --muted: #6b7280;
+        --border: #e5e7eb;
+        --accent: #0f766e;
+        --accent-hover: #0d625b;
+        --warn: #b45309;
+        --warn-bg: #fef3c7;
+        --danger: #b91c1c;
+        --danger-bg: #fee2e2;
+        --ok: #047857;
+        --ok-bg: #d1fae5;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.45;
+      }
+      header {
+        background: #0f172a;
+        color: #fff;
+        padding: 16px 24px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      header h1 {
+        margin: 0;
+        font-size: 1.25rem;
+      }
+      header p {
+        margin: 2px 0 0;
+        font-size: 0.85rem;
+        color: #cbd5e1;
+      }
+      main {
+        max-width: 1120px;
+        margin: 20px auto;
+        padding: 0 16px 40px;
+        display: grid;
+        gap: 16px;
+      }
+      .metrics {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 12px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 16px;
+      }
+      .metric-label {
+        font-size: 0.78rem;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .metric-val {
+        font-size: 1.45rem;
+        font-weight: 700;
+        margin-top: 4px;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+      }
+      input[type="text"],
+      input[type="number"],
+      select {
+        padding: 9px 12px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        font-size: 0.95rem;
+        background: #fff;
+      }
+      input[type="text"].grow {
+        flex: 1 1 280px;
+      }
+      button {
+        background: var(--accent);
+        color: #fff;
+        border: none;
+        border-radius: 8px;
+        padding: 9px 14px;
+        font-size: 0.9rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:hover {
+        background: var(--accent-hover);
+      }
+      button.secondary {
+        background: #f3f4f6;
+        color: var(--text);
+        border: 1px solid var(--border);
+      }
+      button.secondary:hover {
+        background: #e5e7eb;
+      }
+      button.danger {
+        background: var(--danger);
+      }
+      .examples {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .example-btn {
+        font-size: 0.8rem;
+        padding: 5px 10px;
+        font-weight: 500;
+      }
+      .tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 10px;
+        margin-bottom: 14px;
+      }
+      .tab-btn.active {
+        background: #0f172a;
+        color: #fff;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.9rem;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 8px 10px;
+        border-bottom: 1px solid var(--border);
+      }
+      th {
+        color: var(--muted);
+        font-weight: 600;
+        font-size: 0.8rem;
+      }
+      .badge {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 6px;
+        font-size: 0.78rem;
+        font-weight: 600;
+      }
+      .badge-warn {
+        background: var(--warn-bg);
+        color: var(--warn);
+      }
+      .badge-ok {
+        background: var(--ok-bg);
+        color: var(--ok);
+      }
+      .badge-danger {
+        background: var(--danger-bg);
+        color: var(--danger);
+      }
+      .draft-box {
+        margin-top: 14px;
+        padding: 14px;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        background: #f8fafc;
+      }
+      .msg {
+        margin-top: 10px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        font-size: 0.9rem;
+      }
+      .hidden {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>VoiceLedger AI</h1>
+        <p>Voice-first Kirana Shop Ledger, Inventory &amp; Udhaar Assistant</p>
+      </div>
+      <div class="row">
+        <button class="secondary" id="resetDemoBtn" type="button">Reset Demo Data</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="metrics" id="metricsBar">
+        <div class="card">
+          <div class="metric-label">Today Sales</div>
+          <div class="metric-val" id="mTodaySales">₹0</div>
+        </div>
+        <div class="card">
+          <div class="metric-label">Today Net Profit</div>
+          <div class="metric-val" id="mTodayNet">₹0</div>
+        </div>
+        <div class="card">
+          <div class="metric-label">Pending Udhaar</div>
+          <div class="metric-val" id="mPendingUdhaar">₹0</div>
+        </div>
+        <div class="card">
+          <div class="metric-label">Low Stock Items</div>
+          <div class="metric-val" id="mLowStock">0</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 style="margin: 0 0 10px; font-size: 1.05rem">Speak or Type Kirana Command</h2>
+        <div class="row">
+          <select id="langSelect" aria-label="Language">
+            <option value="en-IN">Hinglish / English (en-IN)</option>
+            <option value="hi-IN">Hindi (hi-IN)</option>
+            <option value="kn-IN">Kannada / Kanglish (kn-IN)</option>
+          </select>
+          <input
+            type="text"
+            id="commandInput"
+            class="grow"
+            placeholder="e.g. Ramesh ko 2 kilo chawal aur 1 litre tel diya, 150 UPI diya baaki udhaar"
+          />
+          <button type="button" id="micBtn" class="secondary">Speak</button>
+          <button type="button" id="parseBtn">Parse Command</button>
+        </div>
+
+        <div class="examples">
+          <button type="button" class="secondary example-btn" data-cmd="Ramesh ko 2 kilo chawal aur 1 litre tel diya, 150 UPI diya baaki udhaar">
+            Partial UPI + Udhaar Sale
+          </button>
+          <button type="button" class="secondary example-btn" data-cmd="Suresh ne 200 rupaye UPI se udhaar wapas kiye">
+            Udhaar Repayment
+          </button>
+          <button type="button" class="secondary example-btn" data-cmd="10 kilo cheeni aur 5 kilo chawal stock mein add karo">
+            Restock
+          </button>
+          <button type="button" class="secondary example-btn" data-cmd="Bijli bill 450 rupaye UPI se kharch hua">
+            Expense
+          </button>
+          <button type="button" class="secondary example-btn" data-cmd="Akki bele 65 rupaayi maadi">
+            Price Update (Kannada)
+          </button>
+          <button type="button" class="secondary example-btn" data-cmd="Ivattina laabha eshtu?">
+            Query Profit
+          </button>
+        </div>
+
+        <div id="draftPanel" class="draft-box hidden"></div>
+        <div id="statusMsg" class="msg hidden"></div>
+      </section>
+
+      <section class="card">
+        <div class="tabs">
+          <button type="button" class="secondary tab-btn active" data-tab="transactions">Transactions</button>
+          <button type="button" class="secondary tab-btn" data-tab="products">Inventory</button>
+          <button type="button" class="secondary tab-btn" data-tab="customers">Customers &amp; Udhaar</button>
+          <button type="button" class="secondary tab-btn" data-tab="expenses">Expenses</button>
+          <button type="button" class="secondary tab-btn" data-tab="insights">Growth Insights</button>
+        </div>
+        <div id="tabContent"></div>
+      </section>
+    </main>
+
+    <script>
+      let currentDraft = null;
+      let activeTab = "transactions";
+      let cachedProducts = [];
+
+      function showMsg(text, kind) {
+        const el = document.getElementById("statusMsg");
+        el.textContent = text;
+        el.className = "msg " + (kind === "error" ? "badge-danger" : "badge-ok");
+      }
+
+      function hideMsg() {
+        document.getElementById("statusMsg").className = "msg hidden";
+      }
+
+      async function api(path, options) {
+        const res = await fetch("/api" + path, {
+          headers: { "Content-Type": "application/json" },
+          ...options,
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || "Request failed");
+        }
+        return data;
+      }
+
+      async function loadSummary() {
+        const s = await api("/dashboard/summary");
+        document.getElementById("mTodaySales").textContent = "₹" + s.today_sales;
+        document.getElementById("mTodayNet").textContent = "₹" + s.today_net_profit;
+        document.getElementById("mPendingUdhaar").textContent = "₹" + s.pending_udhaar_total;
+        document.getElementById("mLowStock").textContent = String(s.low_stock_count);
+      }
+
+      function renderDraft(draft) {
+        currentDraft = draft;
+        const panel = document.getElementById("draftPanel");
+        panel.classList.remove("hidden");
+
+        const warningsHtml = draft.warnings.length
+          ? `<div class="msg badge-warn">${draft.warnings.map((w) => `<div>${w}</div>`).join("")}</div>`
+          : "";
+
+        let detailsHtml = "";
+        if (draft.intent === "QUERY") {
+          detailsHtml = `<p><strong>Answer:</strong> ${draft.answer_text || draft.spoken_prompt}</p>`;
+        } else if (draft.intent === "EXPENSE") {
+          detailsHtml = `
+            <div class="row" style="margin-top:8px">
+              <label>Title <input type="text" id="dExpTitle" value="${draft.expense_title || ""}" /></label>
+              <label>Category <input type="text" id="dExpCat" value="${draft.expense_category}" /></label>
+              <label>Amount (₹) <input type="number" step="0.01" id="dExpAmt" value="${draft.expense_amount}" /></label>
+              <label>Mode <select id="dPayMode">
+                <option value="CASH" ${draft.payment_mode === "CASH" ? "selected" : ""}>CASH</option>
+                <option value="UPI" ${draft.payment_mode === "UPI" ? "selected" : ""}>UPI</option>
+              </select></label>
+            </div>`;
+        } else if (draft.intent === "UDHAAR_PAYMENT") {
+          detailsHtml = `
+            <div class="row" style="margin-top:8px">
+              <label>Customer <input type="text" id="dCustName" value="${draft.customer_name || ""}" /></label>
+              <label>Amount (₹) <input type="number" step="0.01" id="dRepayAmt" value="${draft.repayment_amount}" /></label>
+              <label>Mode <select id="dPayMode">
+                <option value="CASH" ${draft.payment_mode === "CASH" ? "selected" : ""}>CASH</option>
+                <option value="UPI" ${draft.payment_mode === "UPI" ? "selected" : ""}>UPI</option>
+              </select></label>
+            </div>`;
+        } else if (draft.intent === "PRICE_UPDATE") {
+          const item = draft.items[0];
+          detailsHtml = `
+            <div class="row" style="margin-top:8px">
+              <label>Product: <strong>${item ? item.product_name : "Unknown"}</strong></label>
+              <label>New Selling Price (₹) <input type="number" step="0.01" id="dNewPrice" value="${draft.new_price ?? ""}" /></label>
+            </div>`;
+        } else if (draft.intent === "SALE" || draft.intent === "RESTOCK") {
+          const rows = draft.items
+            .map(
+              (it, idx) => `
+              <tr>
+                <td>${it.product_name}${it.product_id ? "" : " (unmatched)"}</td>
+                <td><input type="number" step="0.001" data-item-qty="${idx}" value="${it.quantity}" style="width:90px" /> ${it.unit}</td>
+                <td>₹${it.unit_price}</td>
+                <td>₹${it.line_total}</td>
+                <td>${it.stock_sufficient ? '<span class="badge badge-ok">OK</span>' : '<span class="badge badge-danger">Low (' + it.available_stock + ')</span>'}</td>
+              </tr>`
+            )
+            .join("");
+          detailsHtml = `
+            <div class="row" style="margin:8px 0">
+              ${
+                draft.intent === "SALE"
+                  ? `<label>Customer <input type="text" id="dCustName" value="${draft.customer_name || ""}" placeholder="Walk-in" /></label>`
+                  : ""
+              }
+              <label>Mode <select id="dPayMode">
+                <option value="CASH" ${draft.payment_mode === "CASH" ? "selected" : ""}>CASH</option>
+                <option value="UPI" ${draft.payment_mode === "UPI" ? "selected" : ""}>UPI</option>
+                ${
+                  draft.intent === "SALE"
+                    ? `<option value="UDHAAR" ${draft.payment_mode === "UDHAAR" ? "selected" : ""}>UDHAAR</option>
+                       <option value="PARTIAL" ${draft.payment_mode === "PARTIAL" ? "selected" : ""}>PARTIAL</option>`
+                    : ""
+                }
+              </select></label>
+              ${
+                draft.intent === "SALE"
+                  ? `<label>Paid (₹) <input type="number" step="0.01" id="dPaidAmt" value="${draft.paid_amount}" style="width:110px" /></label>`
+                  : ""
+              }
+              <strong>Total: ₹${draft.total_amount}</strong>
+            </div>
+            <table>
+              <thead><tr><th>Product</th><th>Qty</th><th>Unit Price</th><th>Line Total</th><th>Stock</th></tr></thead>
+              <tbody>${rows || '<tr><td colspan="5">No items parsed</td></tr>'}</tbody>
+            </table>`;
+        }
+
+        const confirmBtnHtml = draft.needs_confirmation
+          ? `<div class="row" style="margin-top:12px"><button type="button" id="confirmBtn">Confirm &amp; Save</button></div>`
+          : "";
+
+        panel.innerHTML = `
+          <div class="row" style="justify-content:space-between">
+            <div><strong>Intent:</strong> <span class="badge badge-ok">${draft.intent}</span> (Confidence: ${Math.round(draft.confidence * 100)}%)</div>
+            <div style="color:var(--muted);font-size:0.85rem">${draft.spoken_prompt}</div>
+          </div>
+          ${warningsHtml}
+          ${detailsHtml}
+          ${confirmBtnHtml}
+        `;
+
+        const confirmBtn = document.getElementById("confirmBtn");
+        if (confirmBtn) {
+          confirmBtn.addEventListener("click", commitCurrentDraft);
+        }
+      }
+
+      async function commitCurrentDraft() {
+        if (!currentDraft) return;
+        hideMsg();
+        try {
+          if (currentDraft.intent === "SALE") {
+            const items = currentDraft.items.map((it, idx) => {
+              const qtyEl = document.querySelector(`[data-item-qty="${idx}"]`);
+              return {
+                product_id: it.product_id,
+                quantity: qtyEl ? Number(qtyEl.value) : it.quantity,
+              };
+            });
+            const mode = document.getElementById("dPayMode").value;
+            const cust = document.getElementById("dCustName").value.trim() || null;
+            const paidVal = Number(document.getElementById("dPaidAmt").value);
+            const payload = {
+              client_request_id: currentDraft.client_request_id,
+              customer_name: cust,
+              payment_mode: mode,
+              paid_amount: mode === "UDHAAR" ? 0 : paidVal,
+              items,
+              raw_voice_text: currentDraft.raw_text,
+              notes: "",
+            };
+            await api("/sales/commit", { method: "POST", body: JSON.stringify(payload) });
+            showMsg("Sale committed successfully.", "ok");
+          } else if (currentDraft.intent === "UDHAAR_PAYMENT") {
+            await api("/udhaar/payment", {
+              method: "POST",
+              body: JSON.stringify({
+                client_request_id: currentDraft.client_request_id,
+                customer_name: document.getElementById("dCustName").value.trim(),
+                amount: Number(document.getElementById("dRepayAmt").value),
+                payment_mode: document.getElementById("dPayMode").value,
+                raw_voice_text: currentDraft.raw_text,
+                note: "Voice repayment",
+              }),
+            });
+            showMsg("Udhaar repayment recorded.", "ok");
+          } else if (currentDraft.intent === "RESTOCK") {
+            const items = currentDraft.items.map((it, idx) => {
+              const qtyEl = document.querySelector(`[data-item-qty="${idx}"]`);
+              return {
+                product_id: it.product_id,
+                quantity: qtyEl ? Number(qtyEl.value) : it.quantity,
+              };
+            });
+            await api("/restock/commit", {
+              method: "POST",
+              body: JSON.stringify({
+                client_request_id: currentDraft.client_request_id,
+                items,
+                payment_mode: document.getElementById("dPayMode").value,
+                raw_voice_text: currentDraft.raw_text,
+                note: "Voice restock",
+              }),
+            });
+            showMsg("Stock updated successfully.", "ok");
+          } else if (currentDraft.intent === "EXPENSE") {
+            await api("/expenses", {
+              method: "POST",
+              body: JSON.stringify({
+                client_request_id: currentDraft.client_request_id,
+                title: document.getElementById("dExpTitle").value.trim(),
+                category: document.getElementById("dExpCat").value.trim() || "Shop Operations",
+                amount: Number(document.getElementById("dExpAmt").value),
+                payment_mode: document.getElementById("dPayMode").value,
+                raw_voice_text: currentDraft.raw_text,
+              }),
+            });
+            showMsg("Expense recorded successfully.", "ok");
+          } else if (currentDraft.intent === "PRICE_UPDATE") {
+            const item = currentDraft.items[0];
+            if (!item || !item.product_id) throw new Error("No product selected for price update.");
+            const newPrice = Number(document.getElementById("dNewPrice").value);
+            await api(`/products/${item.product_id}`, {
+              method: "PATCH",
+              body: JSON.stringify({ selling_price: newPrice }),
+            });
+            showMsg(`Updated price of ${item.product_name} to ₹${newPrice}.`, "ok");
+          }
+          await Promise.all([loadSummary(), loadTab(activeTab)]);
+        } catch (err) {
+          showMsg(err.message, "error");
+        }
+      }
+
+      async function loadTab(tab) {
+        activeTab = tab;
+        const container = document.getElementById("tabContent");
+        if (tab === "transactions") {
+          const txs = await api("/transactions?limit=25");
+          container.innerHTML = `
+            <table>
+              <thead><tr><th>ID</th><th>Type</th><th>Customer</th><th>Mode</th><th>Total</th><th>Paid</th><th>Udhaar</th><th>Time</th></tr></thead>
+              <tbody>${txs
+                .map(
+                  (t) => `<tr>
+                    <td>#${t.id}</td>
+                    <td>${t.type}</td>
+                    <td>${t.customer_name || "-"}</td>
+                    <td>${t.payment_mode}</td>
+                    <td>₹${t.total_amount}</td>
+                    <td>₹${t.paid_amount}</td>
+                    <td>₹${t.udhaar_amount}</td>
+                    <td>${t.created_at}</td>
+                  </tr>`
+                )
+                .join("")}</tbody>
+            </table>`;
+        } else if (tab === "products") {
+          cachedProducts = await api("/products");
+          container.innerHTML = `
+            <table>
+              <thead><tr><th>Product</th><th>Category</th><th>Cost</th><th>Sell</th><th>Stock</th><th>Status</th></tr></thead>
+              <tbody>${cachedProducts
+                .map(
+                  (p) => `<tr>
+                    <td><strong>${p.name}</strong><div style="font-size:0.78rem;color:var(--muted)">${p.aliases}</div></td>
+                    <td>${p.category}</td>
+                    <td>₹${p.cost_price}</td>
+                    <td>₹${p.selling_price}</td>
+                    <td>${p.stock_qty} ${p.unit}</td>
+                    <td>${p.is_low_stock ? '<span class="badge badge-warn">Low Stock</span>' : '<span class="badge badge-ok">In Stock</span>'}</td>
+                  </tr>`
+                )
+                .join("")}</tbody>
+            </table>`;
+        } else if (tab === "customers") {
+          const custs = await api("/customers");
+          container.innerHTML = `
+            <table>
+              <thead><tr><th>Customer</th><th>Phone</th><th>Pending Udhaar</th><th>Last Updated</th></tr></thead>
+              <tbody>${custs
+                .map(
+                  (c) => `<tr>
+                    <td><strong>${c.name}</strong></td>
+                    <td>${c.phone || "-"}</td>
+                    <td>${c.total_udhaar > 0 ? '<span class="badge badge-warn">₹' + c.total_udhaar + "</span>" : "₹0"}</td>
+                    <td>${c.updated_at}</td>
+                  </tr>`
+                )
+                .join("")}</tbody>
+            </table>`;
+        } else if (tab === "expenses") {
+          const exps = await api("/expenses?limit=25");
+          container.innerHTML = `
+            <table>
+              <thead><tr><th>Title</th><th>Category</th><th>Mode</th><th>Amount</th><th>Time</th></tr></thead>
+              <tbody>${exps
+                .map(
+                  (e) => `<tr>
+                    <td>${e.title}</td>
+                    <td>${e.category}</td>
+                    <td>${e.payment_mode}</td>
+                    <td>₹${e.amount}</td>
+                    <td>${e.created_at}</td>
+                  </tr>`
+                )
+                .join("")}</tbody>
+            </table>`;
+        } else if (tab === "insights") {
+          const ins = await api("/growth/insights");
+          container.innerHTML = `
+            <p><strong>Assistant Summary:</strong> ${ins.spoken_summary}</p>
+            <h3 style="font-size:0.95rem">Recommended Actions</h3>
+            <ul>${ins.actions.map((a) => `<li><strong>[${a.priority}] ${a.title}:</strong> ${a.description}</li>`).join("")}</ul>
+            <h3 style="font-size:0.95rem">Best Sellers</h3>
+            <table>
+              <thead><tr><th>Product</th><th>Units Sold</th><th>Revenue</th><th>Gross Profit</th></tr></thead>
+              <tbody>${ins.best_sellers
+                .map(
+                  (b) => `<tr><td>${b.product_name}</td><td>${b.units_sold} ${b.unit}</td><td>₹${b.revenue}</td><td>₹${b.gross_profit}</td></tr>`
+                )
+                .join("")}</tbody>
+            </table>`;
+        }
+      }
+
+      async function parseCurrentInput(inputMode = "MANUAL_TEXT") {
+        hideMsg();
+        const text = document.getElementById("commandInput").value.trim();
+        const language = document.getElementById("langSelect").value;
+        if (!text) return;
+        try {
+          const draft = await api("/voice/parse", {
+            method: "POST",
+            body: JSON.stringify({ text, language, input_mode: inputMode }),
+          });
+          renderDraft(draft);
+        } catch (err) {
+          showMsg(err.message, "error");
+        }
+      }
+
+      document.getElementById("parseBtn").addEventListener("click", () => parseCurrentInput("MANUAL_TEXT"));
+      document.getElementById("commandInput").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") parseCurrentInput("MANUAL_TEXT");
+      });
+
+      document.querySelectorAll(".example-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.getElementById("commandInput").value = btn.dataset.cmd;
+          parseCurrentInput("MANUAL_TEXT");
+        });
+      });
+
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          loadTab(btn.dataset.tab);
+        });
+      });
+
+      document.getElementById("resetDemoBtn").addEventListener("click", async () => {
+        try {
+          await api("/demo/reset", {
+            method: "POST",
+            body: JSON.stringify({ confirm_phrase: "RESET DEMO DATA", force: true }),
+          });
+          document.getElementById("draftPanel").classList.add("hidden");
+          showMsg("Demo data reset.", "ok");
+          await Promise.all([loadSummary(), loadTab(activeTab)]);
+        } catch (err) {
+          showMsg(err.message, "error");
+        }
+      });
+
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      document.getElementById("micBtn").addEventListener("click", () => {
+        if (!SpeechRecognition) {
+          showMsg("Browser speech recognition is unavailable here; type your command instead.", "error");
+          return;
+        }
+        const rec = new SpeechRecognition();
+        rec.lang = document.getElementById("langSelect").value;
+        rec.interimResults = false;
+        rec.onresult = (ev) => {
+          const transcript = ev.results[0][0].transcript;
+          document.getElementById("commandInput").value = transcript;
+          parseCurrentInput("VOICE");
+        };
+        rec.onerror = (ev) => showMsg("Voice input error: " + ev.error, "error");
+        rec.start();
+      });
+
+      loadSummary();
+      loadTab("transactions");
+    </script>
+  </body>
+</html>

@@ -1,0 +1,5 @@
+{
+  "name": "VoiceLedger AI",
+  "description": "Voice-first AI business assistant for small Indian kirana shops.",
+  "requestFramePermissions": ["microphone"]
+}

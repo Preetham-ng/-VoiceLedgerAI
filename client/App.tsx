@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "./api";
+import { TRANSLATIONS, type UiLang } from "./i18n";
 import { CustomersPage } from "./pages/CustomersPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ExpensesPage } from "./pages/ExpensesPage";
@@ -33,25 +34,30 @@ import type {
   UdhaarLedgerEntryOut,
 } from "./types";
 
-const NAV_ITEMS: Array<{
+const NAV_CONFIG: Array<{
   id: NavSection;
-  label: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "voice", label: "Voice Assistant", icon: Mic },
-  { id: "sales", label: "Sales", icon: ShoppingBag },
-  { id: "inventory", label: "Inventory", icon: Package },
-  { id: "customers", label: "Customers", icon: Users },
-  { id: "udhaar", label: "Udhaar & Repayments", icon: BookOpen },
-  { id: "restocking", label: "Restocking", icon: Truck },
-  { id: "expenses", label: "Expenses", icon: Receipt },
-  { id: "reports", label: "Reports", icon: BarChart3 },
+  { id: "dashboard", icon: LayoutDashboard },
+  { id: "voice", icon: Mic },
+  { id: "sales", icon: ShoppingBag },
+  { id: "inventory", icon: Package },
+  { id: "customers", icon: Users },
+  { id: "udhaar", icon: BookOpen },
+  { id: "restocking", icon: Truck },
+  { id: "expenses", icon: Receipt },
+  { id: "reports", icon: BarChart3 },
 ];
 
 export function App() {
   const [section, setSection] = useState<NavSection>("dashboard");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [uiLang, setUiLang] = useState<UiLang>(() => {
+    if (typeof window === "undefined") return "en";
+    const saved = window.localStorage.getItem("voiceledger_ui_lang");
+    return saved === "hi" || saved === "kn" ? saved : "en";
+  });
+  const [udhaarPrefillCustomer, setUdhaarPrefillCustomer] = useState<string | null>(null);
 
   const [summary, setSummary] = useState<DashboardSummaryOut | null>(null);
   const [insights, setInsights] = useState<GrowthInsightsOut | null>(null);
@@ -61,6 +67,15 @@ export function App() {
   const [expenses, setExpenses] = useState<ExpenseOut[]>([]);
   const [udhaarLedger, setUdhaarLedger] = useState<UdhaarLedgerEntryOut[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  const t = TRANSLATIONS[uiLang];
+
+  const handleSetUiLang = (lang: UiLang) => {
+    setUiLang(lang);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("voiceledger_ui_lang", lang);
+    }
+  };
 
   const refreshAll = useCallback(async () => {
     try {
@@ -90,11 +105,14 @@ export function App() {
     void refreshAll();
   }, [refreshAll]);
 
-  const activeNav = NAV_ITEMS.find((n) => n.id === section) ?? NAV_ITEMS[0];
-
   const selectSection = (next: NavSection) => {
     setSection(next);
     setMobileMenuOpen(false);
+  };
+
+  const handleCollectForCustomer = (customerName: string) => {
+    setUdhaarPrefillCustomer(customerName);
+    selectSection("udhaar");
   };
 
   return (
@@ -113,7 +131,7 @@ export function App() {
       >
         <div className="flex h-16 items-center justify-between border-b border-slate-200 px-5">
           <span className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-            VoiceLedger AI
+            {t.appName}
           </span>
           <button
             type="button"
@@ -126,7 +144,7 @@ export function App() {
         </div>
 
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4" aria-label="Primary">
-          {NAV_ITEMS.map((item) => {
+          {NAV_CONFIG.map((item) => {
             const Icon = item.icon;
             const active = section === item.id;
             return (
@@ -141,19 +159,19 @@ export function App() {
                 }`}
               >
                 <Icon className={`h-4 w-4 shrink-0 ${active ? "text-teal-700" : "text-slate-400"}`} />
-                <span className="truncate">{item.label}</span>
+                <span className="truncate">{t.nav[item.id]}</span>
               </button>
             );
           })}
         </nav>
 
         <div className="border-t border-slate-200 px-4 py-3 text-xs text-slate-500">
-          Demo Preview Mode · In-memory store
+          {t.demoFooter}
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-16 items-center justify-between gap-8 border-b border-slate-200 bg-white px-6">
+        <header className="flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 sm:px-6">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -164,22 +182,53 @@ export function App() {
               <Menu className="h-5 w-5" />
             </button>
             <h1 className="truncate text-base font-semibold text-slate-900 whitespace-nowrap">
-              {activeNav.label}
+              {t.nav[section]}
             </h1>
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
+            <div
+              className="flex items-center gap-0.5 rounded-lg bg-slate-100 p-1"
+              role="group"
+              aria-label="Interface language"
+            >
+              {(
+                [
+                  ["en", "EN"],
+                  ["hi", "हिन्दी"],
+                  ["kn", "ಕನ್ನಡ"],
+                ] as const
+              ).map(([code, label]) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => handleSetUiLang(code)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                    uiLang === code
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
             <button
               type="button"
               onClick={() => selectSection(section === "voice" ? "sales" : "voice")}
-              className="rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 whitespace-nowrap shrink-0"
+              className="rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 whitespace-nowrap shrink-0"
             >
-              {section === "voice" ? "New Sale" : "Open Voice Entry"}
+              {section === "voice" ? t.newSale : t.openVoiceEntry}
             </button>
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 p-6">
+        <div className="border-b border-amber-200 bg-amber-50/70 px-4 py-1.5 text-xs font-medium text-amber-900 sm:px-6">
+          {t.demoBanner}
+        </div>
+
+        <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">
           {loadError && (
             <div className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
               {loadError}
@@ -188,6 +237,7 @@ export function App() {
 
           {section === "dashboard" && (
             <DashboardPage
+              t={t}
               summary={summary}
               insights={insights}
               transactions={transactions}
@@ -195,10 +245,11 @@ export function App() {
             />
           )}
           {section === "voice" && (
-            <VoiceAssistantPage products={products} onRefresh={refreshAll} />
+            <VoiceAssistantPage t={t} uiLang={uiLang} products={products} onRefresh={refreshAll} />
           )}
           {section === "sales" && (
             <SalesPage
+              t={t}
               products={products}
               customers={customers}
               transactions={transactions}
@@ -206,24 +257,29 @@ export function App() {
             />
           )}
           {section === "inventory" && (
-            <InventoryPage products={products} onRefresh={refreshAll} />
+            <InventoryPage t={t} products={products} onRefresh={refreshAll} />
           )}
           {section === "customers" && (
             <CustomersPage
+              t={t}
               customers={customers}
               onRefresh={refreshAll}
-              onNavigate={selectSection}
+              onCollectUdhaar={handleCollectForCustomer}
             />
           )}
           {section === "udhaar" && (
             <UdhaarPage
+              t={t}
               customers={customers}
               udhaarLedger={udhaarLedger}
+              prefillCustomer={udhaarPrefillCustomer}
+              onClearPrefill={() => setUdhaarPrefillCustomer(null)}
               onRefresh={refreshAll}
             />
           )}
           {section === "restocking" && (
             <RestockingPage
+              t={t}
               products={products}
               transactions={transactions}
               insights={insights}
@@ -231,13 +287,16 @@ export function App() {
             />
           )}
           {section === "expenses" && (
-            <ExpensesPage expenses={expenses} onRefresh={refreshAll} />
+            <ExpensesPage t={t} expenses={expenses} onRefresh={refreshAll} />
           )}
           {section === "reports" && (
             <ReportsPage
+              t={t}
               insights={insights}
               products={products}
+              customers={customers}
               transactions={transactions}
+              udhaarLedger={udhaarLedger}
               onRefresh={refreshAll}
             />
           )}

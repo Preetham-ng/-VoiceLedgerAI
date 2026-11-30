@@ -1,14 +1,25 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, formatINR, makeRequestId } from "../api";
+import type { Translations } from "../i18n";
 import type { CustomerOut, ExpensePaymentMode, UdhaarLedgerEntryOut } from "../types";
 
 interface UdhaarPageProps {
+  t: Translations;
   customers: CustomerOut[];
   udhaarLedger: UdhaarLedgerEntryOut[];
+  prefillCustomer: string | null;
+  onClearPrefill: () => void;
   onRefresh: () => Promise<void>;
 }
 
-export function UdhaarPage({ customers, udhaarLedger, onRefresh }: UdhaarPageProps) {
+export function UdhaarPage({
+  t,
+  customers,
+  udhaarLedger,
+  prefillCustomer,
+  onClearPrefill,
+  onRefresh,
+}: UdhaarPageProps) {
   const owingCustomers = useMemo(
     () => customers.filter((c) => c.total_udhaar > 0).sort((a, b) => b.total_udhaar - a.total_udhaar),
     [customers]
@@ -25,6 +36,19 @@ export function UdhaarPage({ customers, udhaarLedger, onRefresh }: UdhaarPagePro
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (prefillCustomer) {
+      const target = customers.find((c) => c.name.toLowerCase() === prefillCustomer.toLowerCase());
+      setCustomerName(target ? target.name : prefillCustomer);
+      if (target && target.total_udhaar > 0) {
+        setAmount(String(target.total_udhaar));
+      }
+      onClearPrefill();
+    } else if (!customerName && owingCustomers.length > 0) {
+      setCustomerName(owingCustomers[0].name);
+    }
+  }, [prefillCustomer, customers, owingCustomers, customerName, onClearPrefill]);
 
   const selectedCust = customers.find(
     (c) => c.name.toLowerCase() === customerName.trim().toLowerCase()
@@ -60,25 +84,25 @@ export function UdhaarPage({ customers, udhaarLedger, onRefresh }: UdhaarPagePro
           onSubmit={handleRepay}
           className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-5"
         >
-          <h2 className="text-base font-semibold text-slate-900">Record Udhaar Repayment</h2>
+          <h2 className="text-base font-semibold text-slate-900">{t.udhaar.recordTitle}</h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Total receivable across {owingCustomers.length} customers:{" "}
+            {t.udhaar.totalReceivablePrefix} {owingCustomers.length} {t.udhaar.customersSuffix}:{" "}
             <span className="num font-semibold text-amber-700">{formatINR(totalPending)}</span>
           </p>
 
           <div className="mt-5 space-y-4">
             <label className="block text-xs font-medium text-slate-700">
-              Customer
+              {t.udhaar.customerLabel}
               <select
                 required
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
               >
-                <option value="">Select customer with due...</option>
+                <option value="">{t.udhaar.selectCustomer}</option>
                 {owingCustomers.map((c) => (
                   <option key={c.id} value={c.name}>
-                    {c.name} (Pending: ₹{c.total_udhaar})
+                    {c.name} (₹{c.total_udhaar})
                   </option>
                 ))}
               </select>
@@ -86,7 +110,7 @@ export function UdhaarPage({ customers, udhaarLedger, onRefresh }: UdhaarPagePro
 
             <div className="grid grid-cols-2 gap-3">
               <label className="block text-xs font-medium text-slate-700">
-                Amount (₹)
+                {t.udhaar.amountLabel}
                 <input
                   required
                   type="number"
@@ -101,7 +125,7 @@ export function UdhaarPage({ customers, udhaarLedger, onRefresh }: UdhaarPagePro
               </label>
 
               <label className="block text-xs font-medium text-slate-700">
-                Payment Mode
+                {t.udhaar.paymentMode}
                 <select
                   value={paymentMode}
                   onChange={(e) => setPaymentMode(e.target.value as ExpensePaymentMode)}
@@ -114,7 +138,7 @@ export function UdhaarPage({ customers, udhaarLedger, onRefresh }: UdhaarPagePro
             </div>
 
             <label className="block text-xs font-medium text-slate-700">
-              Note
+              {t.udhaar.noteLabel}
               <input
                 type="text"
                 value={note}
@@ -130,7 +154,7 @@ export function UdhaarPage({ customers, udhaarLedger, onRefresh }: UdhaarPagePro
                 onClick={() => setAmount(String(selectedCust.total_udhaar))}
                 className="text-xs font-medium text-teal-700 hover:underline"
               >
-                Fill full balance ({formatINR(selectedCust.total_udhaar)})
+                {t.udhaar.fillFull} ({formatINR(selectedCust.total_udhaar)})
               </button>
             )}
 
@@ -139,7 +163,7 @@ export function UdhaarPage({ customers, udhaarLedger, onRefresh }: UdhaarPagePro
               disabled={submitting || !customerName}
               className="w-full rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >
-              {submitting ? "Recording..." : "Record Repayment"}
+              {submitting ? t.udhaar.recording : t.udhaar.recordBtn}
             </button>
 
             {feedback && (
@@ -155,24 +179,24 @@ export function UdhaarPage({ customers, udhaarLedger, onRefresh }: UdhaarPagePro
         </form>
 
         <div className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-7">
-          <h2 className="text-base font-semibold text-slate-900">Pending Dues Queue</h2>
-          <p className="mt-0.5 text-xs text-slate-500">Customers with outstanding Udhaar sorted by balance</p>
+          <h2 className="text-base font-semibold text-slate-900">{t.udhaar.queueTitle}</h2>
+          <p className="mt-0.5 text-xs text-slate-500">{t.udhaar.queueSubtitle}</p>
 
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-200 text-xs font-medium text-slate-500">
                 <tr>
-                  <th className="py-2.5">Customer</th>
-                  <th className="py-2.5">Phone</th>
-                  <th className="py-2.5 text-right">Due Amount</th>
-                  <th className="py-2.5 text-right">Action</th>
+                  <th className="py-2.5">{t.udhaar.customerLabel}</th>
+                  <th className="py-2.5">{t.udhaar.phoneCol}</th>
+                  <th className="py-2.5 text-right">{t.udhaar.dueAmountCol}</th>
+                  <th className="py-2.5 text-right">{t.udhaar.actionCol}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {owingCustomers.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="py-8 text-center text-sm text-slate-500">
-                      All customer accounts are settled.
+                      {t.udhaar.allSettled}
                     </td>
                   </tr>
                 ) : (
@@ -192,7 +216,7 @@ export function UdhaarPage({ customers, udhaarLedger, onRefresh }: UdhaarPagePro
                           }}
                           className="text-xs font-medium text-teal-700 hover:underline"
                         >
-                          Collect
+                          {t.udhaar.collect}
                         </button>
                       </td>
                     </tr>
@@ -206,26 +230,26 @@ export function UdhaarPage({ customers, udhaarLedger, onRefresh }: UdhaarPagePro
 
       <div className="rounded-xl border border-slate-200 bg-white">
         <div className="border-b border-slate-100 px-6 py-4">
-          <h2 className="text-base font-semibold text-slate-900">Chronological Udhaar Ledger</h2>
-          <p className="text-xs text-slate-500">Complete audit trail of credit added and repayments collected</p>
+          <h2 className="text-base font-semibold text-slate-900">{t.udhaar.ledgerTitle}</h2>
+          <p className="text-xs text-slate-500">{t.udhaar.ledgerSubtitle}</p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50/60 text-xs font-medium text-slate-500">
               <tr>
-                <th className="px-6 py-3">Customer</th>
-                <th className="px-4 py-3">Type</th>
-                <th className="px-4 py-3">Mode / Note</th>
-                <th className="px-4 py-3 text-right">Amount</th>
-                <th className="px-4 py-3 text-right">Balance After</th>
-                <th className="px-6 py-3 text-right">Time</th>
+                <th className="px-6 py-3">{t.udhaar.customerLabel}</th>
+                <th className="px-4 py-3">{t.dashboard.type}</th>
+                <th className="px-4 py-3">{t.udhaar.modeNoteCol}</th>
+                <th className="px-4 py-3 text-right">{t.customers.amountCol}</th>
+                <th className="px-4 py-3 text-right">{t.customers.balanceAfterCol}</th>
+                <th className="px-6 py-3 text-right">{t.customers.timeCol}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {udhaarLedger.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-6 py-8 text-center text-sm text-slate-500">
-                    No Udhaar ledger entries recorded yet.
+                    {t.udhaar.noEntries}
                   </td>
                 </tr>
               ) : (
@@ -239,7 +263,9 @@ export function UdhaarPage({ customers, udhaarLedger, onRefresh }: UdhaarPagePro
                         entry.entry_type === "REPAYMENT" ? "text-emerald-700" : "text-amber-700"
                       }`}
                     >
-                      {entry.entry_type === "REPAYMENT" ? "Repayment" : "Udhaar Added"}
+                      {entry.entry_type === "REPAYMENT"
+                        ? t.customers.repayment
+                        : t.customers.udhaarAdded}
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-600">
                       {entry.payment_mode}

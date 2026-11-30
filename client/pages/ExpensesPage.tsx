@@ -1,15 +1,17 @@
 import { useMemo, useState } from "react";
 import { api, formatINR, makeRequestId } from "../api";
+import type { Translations } from "../i18n";
 import type { ExpenseOut, ExpensePaymentMode } from "../types";
 
 interface ExpensesPageProps {
+  t: Translations;
   expenses: ExpenseOut[];
   onRefresh: () => Promise<void>;
 }
 
 const CATEGORIES = ["Shop Operations", "Utilities", "Transport", "Rent"];
 
-export function ExpensesPage({ expenses, onRefresh }: ExpensesPageProps) {
+export function ExpensesPage({ t, expenses, onRefresh }: ExpensesPageProps) {
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("Shop Operations");
   const [amount, setAmount] = useState("");
@@ -54,14 +56,12 @@ export function ExpensesPage({ expenses, onRefresh }: ExpensesPageProps) {
   return (
     <div className="space-y-6">
       <form onSubmit={handleSubmit} className="rounded-xl border border-slate-200 bg-white p-6">
-        <h2 className="text-base font-semibold text-slate-900">Log Shop Operating Expense</h2>
-        <p className="mt-0.5 text-xs text-slate-500">
-          Track electricity, rent, transport/hamali, and daily shop upkeep separately from inventory stock.
-        </p>
+        <h2 className="text-base font-semibold text-slate-900">{t.expenses.title}</h2>
+        <p className="mt-0.5 text-xs text-slate-500">{t.expenses.subtitle}</p>
 
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-5">
           <label className="block text-xs font-medium text-slate-700 sm:col-span-2">
-            Expense Description
+            {t.expenses.descriptionLabel}
             <input
               required
               type="text"
@@ -73,7 +73,7 @@ export function ExpensesPage({ expenses, onRefresh }: ExpensesPageProps) {
           </label>
 
           <label className="block text-xs font-medium text-slate-700">
-            Category
+            {t.expenses.categoryLabel}
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
@@ -88,7 +88,7 @@ export function ExpensesPage({ expenses, onRefresh }: ExpensesPageProps) {
           </label>
 
           <label className="block text-xs font-medium text-slate-700">
-            Amount (₹)
+            {t.expenses.amountLabel}
             <input
               required
               type="number"
@@ -102,7 +102,7 @@ export function ExpensesPage({ expenses, onRefresh }: ExpensesPageProps) {
           </label>
 
           <label className="block text-xs font-medium text-slate-700">
-            Mode
+            {t.expenses.modeLabel}
             <select
               value={paymentMode}
               onChange={(e) => setPaymentMode(e.target.value as ExpensePaymentMode)}
@@ -131,7 +131,7 @@ export function ExpensesPage({ expenses, onRefresh }: ExpensesPageProps) {
             disabled={submitting}
             className="rounded-lg bg-teal-700 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
           >
-            {submitting ? "Saving..." : "Record Expense"}
+            {submitting ? t.expenses.saving : t.expenses.recordBtn}
           </button>
         </div>
       </form>
@@ -139,9 +139,10 @@ export function ExpensesPage({ expenses, onRefresh }: ExpensesPageProps) {
       <div className="rounded-xl border border-slate-200 bg-white">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 px-6 py-4">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">Expenses Ledger</h2>
+            <h2 className="text-base font-semibold text-slate-900">{t.expenses.ledgerTitle}</h2>
             <p className="text-xs text-slate-500">
-              Showing {filtered.length} entries · Total{" "}
+              {t.expenses.showingPrefix} {filtered.length} {t.expenses.entriesLabel} ·{" "}
+              {t.expenses.totalLabel}{" "}
               <span className="num font-semibold text-slate-900">{formatINR(totalShown)}</span>
             </p>
           </div>
@@ -155,7 +156,7 @@ export function ExpensesPage({ expenses, onRefresh }: ExpensesPageProps) {
                   catFilter === c ? "bg-white text-slate-900 shadow-xs" : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                {c}
+                {c === "ALL" ? t.expenses.all : c}
               </button>
             ))}
           </div>
@@ -165,18 +166,18 @@ export function ExpensesPage({ expenses, onRefresh }: ExpensesPageProps) {
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50/60 text-xs font-medium text-slate-500">
               <tr>
-                <th className="px-6 py-3">Title</th>
-                <th className="px-4 py-3">Category</th>
-                <th className="px-4 py-3">Mode</th>
-                <th className="px-4 py-3 text-right">Amount</th>
-                <th className="px-6 py-3 text-right">Time</th>
+                <th className="px-6 py-3">{t.expenses.titleCol}</th>
+                <th className="px-4 py-3">{t.expenses.categoryLabel}</th>
+                <th className="px-4 py-3">{t.expenses.modeLabel}</th>
+                <th className="px-4 py-3 text-right">{t.customers.amountCol}</th>
+                <th className="px-6 py-3 text-right">{t.expenses.timeCol}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-6 py-8 text-center text-sm text-slate-500">
-                    No expenses recorded for this category.
+                    {t.expenses.noExpenses}
                   </td>
                 </tr>
               ) : (

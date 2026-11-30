@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Mic, MicOff, Volume2 } from "lucide-react";
 import { api, formatINR } from "../api";
+import type { Translations, UiLang } from "../i18n";
 import type {
   ExpensePaymentMode,
   PaymentMode,
@@ -9,11 +10,13 @@ import type {
 } from "../types";
 
 interface VoiceAssistantPageProps {
+  t: Translations;
+  uiLang: UiLang;
   products: ProductOut[];
   onRefresh: () => Promise<void>;
 }
 
-const SAMPLE_COMMANDS: Array<{ label: string; lang: string; text: string }> = [
+const SAMPLE_COMMANDS: Array<{ label: string; lang: "en-IN" | "hi-IN" | "kn-IN"; text: string }> = [
   {
     label: "Hinglish Partial Sale",
     lang: "en-IN",
@@ -56,14 +59,31 @@ const SAMPLE_COMMANDS: Array<{ label: string; lang: string; text: string }> = [
   },
 ];
 
-export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPageProps) {
-  const [language, setLanguage] = useState<"en-IN" | "hi-IN" | "kn-IN">("en-IN");
+function uiLangToVoiceLocale(uiLang: UiLang): "en-IN" | "hi-IN" | "kn-IN" {
+  if (uiLang === "hi") return "hi-IN";
+  if (uiLang === "kn") return "kn-IN";
+  return "en-IN";
+}
+
+export function VoiceAssistantPage({
+  t,
+  uiLang,
+  products,
+  onRefresh,
+}: VoiceAssistantPageProps) {
+  const [language, setLanguage] = useState<"en-IN" | "hi-IN" | "kn-IN">(() =>
+    uiLangToVoiceLocale(uiLang)
+  );
   const [command, setCommand] = useState("");
   const [listening, setListening] = useState(false);
   const [parsing, setParsing] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [draft, setDraft] = useState<TransactionDraft | null>(null);
   const [feedback, setFeedback] = useState<{ type: "ok" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    setLanguage(uiLangToVoiceLocale(uiLang));
+  }, [uiLang]);
 
   const speakText = (text: string, lang: string) => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
@@ -270,10 +290,8 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
       <div className="rounded-xl border border-slate-200 bg-white p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">Multilingual Kirana Voice Parser</h2>
-            <p className="text-xs text-slate-500">
-              Supports English, Hinglish, Hindi (Devanagari), and Kannada / Kanglish commands with mandatory confirmation before saving.
-            </p>
+            <h2 className="text-base font-semibold text-slate-900">{t.voice.title}</h2>
+            <p className="text-xs text-slate-500">{t.voice.subtitle}</p>
           </div>
           <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
             {(
@@ -310,7 +328,7 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
             type="text"
             value={command}
             onChange={(e) => setCommand(e.target.value)}
-            placeholder="Speak or type e.g. Ramesh ko 2 kilo chawal aur 1 litre tel diya, 150 UPI diya baaki udhaar"
+            placeholder={t.voice.placeholder}
             className="flex-1 rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20"
           />
           <div className="flex items-center gap-2 shrink-0">
@@ -324,27 +342,27 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
               }`}
             >
               {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-              {listening ? "Listening..." : "Speak"}
+              {listening ? t.voice.listening : t.voice.speak}
             </button>
             <button
               type="submit"
               disabled={parsing || !command.trim()}
               className="rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50 whitespace-nowrap shrink-0"
             >
-              {parsing ? "Parsing..." : "Parse Command"}
+              {parsing ? t.voice.parsing : t.voice.parseCommand}
             </button>
           </div>
         </form>
 
         <div className="mt-4">
-          <p className="text-xs font-medium text-slate-500">Quick sample commands</p>
+          <p className="text-xs font-medium text-slate-500">{t.voice.quickSamples}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {SAMPLE_COMMANDS.map((sample) => (
               <button
                 key={sample.label}
                 type="button"
                 onClick={() => {
-                  setLanguage(sample.lang as "en-IN" | "hi-IN" | "kn-IN");
+                  setLanguage(sample.lang);
                   setCommand(sample.text);
                   void runParse(sample.text, "MANUAL_TEXT", sample.lang);
                 }}
@@ -390,7 +408,7 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
             >
               <Volume2 className="h-3.5 w-3.5" />
-              Read Aloud
+              {t.voice.readAloud}
             </button>
           </div>
 
@@ -407,7 +425,7 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 {draft.intent === "SALE" && (
                   <label className="block text-xs font-medium text-slate-700">
-                    Customer Name
+                    {t.voice.customerName}
                     <input
                       type="text"
                       value={draft.customer_name || ""}
@@ -418,7 +436,7 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
                   </label>
                 )}
                 <label className="block text-xs font-medium text-slate-700">
-                  Payment Mode
+                  {t.voice.paymentMode}
                   <select
                     value={draft.payment_mode}
                     onChange={(e) => {
@@ -446,7 +464,7 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
                 </label>
                 {draft.intent === "SALE" && draft.payment_mode === "PARTIAL" && (
                   <label className="block text-xs font-medium text-slate-700">
-                    Paid Amount (₹)
+                    {t.voice.paidAmount}
                     <input
                       type="number"
                       step="0.01"
@@ -469,11 +487,11 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
                 <table className="w-full text-left text-sm">
                   <thead className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
                     <tr>
-                      <th className="px-4 py-2.5">Catalog Product</th>
-                      <th className="px-4 py-2.5">Quantity</th>
-                      <th className="px-4 py-2.5 text-right">Unit Price</th>
-                      <th className="px-4 py-2.5 text-right">Line Total</th>
-                      <th className="px-4 py-2.5 text-right">Stock</th>
+                      <th className="px-4 py-2.5">{t.voice.catalogProduct}</th>
+                      <th className="px-4 py-2.5">{t.voice.quantity}</th>
+                      <th className="px-4 py-2.5 text-right">{t.voice.unitPrice}</th>
+                      <th className="px-4 py-2.5 text-right">{t.voice.lineTotal}</th>
+                      <th className="px-4 py-2.5 text-right">{t.voice.stock}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -537,10 +555,12 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
 
               <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
                 <div className="text-sm text-slate-600">
-                  Total: <span className="num font-semibold text-slate-900">{formatINR(draft.total_amount)}</span>
+                  {t.dashboard.total}:{" "}
+                  <span className="num font-semibold text-slate-900">{formatINR(draft.total_amount)}</span>
                   {draft.intent === "SALE" && draft.udhaar_amount > 0 && (
                     <span className="ml-4 text-amber-700">
-                      Udhaar: <span className="num font-semibold">{formatINR(draft.udhaar_amount)}</span>
+                      {t.dashboard.udhaar}:{" "}
+                      <span className="num font-semibold">{formatINR(draft.udhaar_amount)}</span>
                     </span>
                   )}
                 </div>
@@ -550,7 +570,7 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
                     onClick={() => setDraft(null)}
                     className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
                   >
-                    Discard
+                    {t.voice.discard}
                   </button>
                   <button
                     type="button"
@@ -558,7 +578,7 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
                     onClick={() => void handleConfirmSave()}
                     className="rounded-lg bg-teal-700 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
                   >
-                    {committing ? "Saving..." : "Confirm & Save"}
+                    {committing ? t.voice.saving : t.voice.confirmSave}
                   </button>
                 </div>
               </div>
@@ -569,7 +589,7 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
             <div className="mt-5 space-y-4">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <label className="block text-xs font-medium text-slate-700">
-                  Customer Name
+                  {t.voice.customerName}
                   <input
                     type="text"
                     value={draft.customer_name || ""}
@@ -578,7 +598,7 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
                   />
                 </label>
                 <label className="block text-xs font-medium text-slate-700">
-                  Repayment Amount (₹)
+                  {t.udhaar.amountLabel}
                   <input
                     type="number"
                     step="0.01"
@@ -590,7 +610,7 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
                   />
                 </label>
                 <label className="block text-xs font-medium text-slate-700">
-                  Mode
+                  {t.voice.paymentMode}
                   <select
                     value={draft.payment_mode}
                     onChange={(e) => setDraft({ ...draft, payment_mode: e.target.value as PaymentMode })}
@@ -607,7 +627,7 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
                   onClick={() => setDraft(null)}
                   className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700"
                 >
-                  Discard
+                  {t.voice.discard}
                 </button>
                 <button
                   type="button"
@@ -615,7 +635,7 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
                   onClick={() => void handleConfirmSave()}
                   className="rounded-lg bg-teal-700 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-800"
                 >
-                  {committing ? "Saving..." : "Confirm Repayment"}
+                  {committing ? t.voice.saving : t.voice.confirmRepayment}
                 </button>
               </div>
             </div>
@@ -625,7 +645,7 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
             <div className="mt-5 space-y-4">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
                 <label className="block text-xs font-medium text-slate-700 sm:col-span-2">
-                  Expense Title
+                  {t.expenses.descriptionLabel}
                   <input
                     type="text"
                     value={draft.expense_title || ""}
@@ -634,7 +654,7 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
                   />
                 </label>
                 <label className="block text-xs font-medium text-slate-700">
-                  Amount (₹)
+                  {t.expenses.amountLabel}
                   <input
                     type="number"
                     step="0.01"
@@ -646,7 +666,7 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
                   />
                 </label>
                 <label className="block text-xs font-medium text-slate-700">
-                  Mode
+                  {t.voice.paymentMode}
                   <select
                     value={draft.payment_mode}
                     onChange={(e) => setDraft({ ...draft, payment_mode: e.target.value as PaymentMode })}
@@ -663,7 +683,7 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
                   onClick={() => setDraft(null)}
                   className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700"
                 >
-                  Discard
+                  {t.voice.discard}
                 </button>
                 <button
                   type="button"
@@ -671,7 +691,7 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
                   onClick={() => void handleConfirmSave()}
                   className="rounded-lg bg-teal-700 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-800"
                 >
-                  {committing ? "Saving..." : "Confirm Expense"}
+                  {committing ? t.voice.saving : t.voice.confirmExpense}
                 </button>
               </div>
             </div>
@@ -681,7 +701,7 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
             <div className="mt-5 space-y-4">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <label className="block text-xs font-medium text-slate-700">
-                  Product
+                  {t.reports.productCol}
                   <select
                     value={draft.items[0]?.product_id ?? ""}
                     onChange={(e) => updateDraftItem(0, { product_id: Number(e.target.value) })}
@@ -696,7 +716,7 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
                   </select>
                 </label>
                 <label className="block text-xs font-medium text-slate-700">
-                  New Selling Price (₹)
+                  {t.inventory.selling} (₹)
                   <input
                     type="number"
                     step="0.01"
@@ -714,7 +734,7 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
                   onClick={() => setDraft(null)}
                   className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700"
                 >
-                  Discard
+                  {t.voice.discard}
                 </button>
                 <button
                   type="button"
@@ -722,7 +742,7 @@ export function VoiceAssistantPage({ products, onRefresh }: VoiceAssistantPagePr
                   onClick={() => void handleConfirmSave()}
                   className="rounded-lg bg-teal-700 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-800"
                 >
-                  {committing ? "Updating..." : "Confirm Price Update"}
+                  {committing ? t.voice.saving : t.voice.confirmPriceUpdate}
                 </button>
               </div>
             </div>

@@ -1,9 +1,11 @@
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { api, formatINR, makeRequestId } from "../api";
+import type { Translations } from "../i18n";
 import type { CustomerOut, PaymentMode, ProductOut, TransactionOut } from "../types";
 
 interface SalesPageProps {
+  t: Translations;
   products: ProductOut[];
   customers: CustomerOut[];
   transactions: TransactionOut[];
@@ -15,7 +17,7 @@ interface CartRow {
   quantity: number;
 }
 
-export function SalesPage({ products, customers, transactions, onRefresh }: SalesPageProps) {
+export function SalesPage({ t, products, customers, transactions, onRefresh }: SalesPageProps) {
   const [cart, setCart] = useState<CartRow[]>(() =>
     products.length > 0 ? [{ productId: products[0].id, quantity: 1 }] : []
   );
@@ -30,6 +32,12 @@ export function SalesPage({ products, customers, transactions, onRefresh }: Sale
   const [search, setSearch] = useState("");
   const [expandedId, setExpandedId] = useState<number | null>(null);
 
+  useEffect(() => {
+    if (cart.length === 0 && products.length > 0) {
+      setCart([{ productId: products[0].id, quantity: 1 }]);
+    }
+  }, [cart.length, products]);
+
   const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
 
   const saleTotal = useMemo(() => {
@@ -41,15 +49,15 @@ export function SalesPage({ products, customers, transactions, onRefresh }: Sale
 
   const salesOnly = useMemo(() => {
     return transactions
-      .filter((t) => t.type === "SALE")
-      .filter((t) => (modeFilter === "ALL" ? true : t.payment_mode === modeFilter))
-      .filter((t) => {
+      .filter((tx) => tx.type === "SALE")
+      .filter((tx) => (modeFilter === "ALL" ? true : tx.payment_mode === modeFilter))
+      .filter((tx) => {
         if (!search.trim()) return true;
         const q = search.toLowerCase();
         return (
-          (t.customer_name || "").toLowerCase().includes(q) ||
-          t.notes.toLowerCase().includes(q) ||
-          t.items.some((it) => it.product_name.toLowerCase().includes(q))
+          (tx.customer_name || "").toLowerCase().includes(q) ||
+          tx.notes.toLowerCase().includes(q) ||
+          tx.items.some((it) => it.product_name.toLowerCase().includes(q))
         );
       });
   }, [transactions, modeFilter, search]);
@@ -93,10 +101,8 @@ export function SalesPage({ products, customers, transactions, onRefresh }: Sale
       <form onSubmit={handleSubmitSale} className="rounded-xl border border-slate-200 bg-white p-6">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">New Counter Sale</h2>
-            <p className="text-xs text-slate-500">
-              Authoritative selling prices are enforced from inventory with atomic stock deduction.
-            </p>
+            <h2 className="text-base font-semibold text-slate-900">{t.sales.newSaleTitle}</h2>
+            <p className="text-xs text-slate-500">{t.sales.newSaleSubtitle}</p>
           </div>
           <button
             type="button"
@@ -106,7 +112,7 @@ export function SalesPage({ products, customers, transactions, onRefresh }: Sale
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
           >
             <Plus className="h-3.5 w-3.5" />
-            Add Item
+            {t.sales.addItem}
           </button>
         </div>
 
@@ -178,7 +184,7 @@ export function SalesPage({ products, customers, transactions, onRefresh }: Sale
 
         <div className="mt-5 grid grid-cols-1 gap-4 border-t border-slate-100 pt-5 sm:grid-cols-4">
           <label className="block text-xs font-medium text-slate-700">
-            Payment Mode
+            {t.sales.paymentMode}
             <select
               value={paymentMode}
               onChange={(e) => setPaymentMode(e.target.value as PaymentMode)}
@@ -192,7 +198,10 @@ export function SalesPage({ products, customers, transactions, onRefresh }: Sale
           </label>
 
           <label className="block text-xs font-medium text-slate-700">
-            Customer {(paymentMode === "UDHAAR" || paymentMode === "PARTIAL") ? "(Required)" : "(Optional)"}
+            {t.sales.customer}{" "}
+            {paymentMode === "UDHAAR" || paymentMode === "PARTIAL"
+              ? t.sales.required
+              : t.sales.optional}
             <input
               list="sales-customer-list"
               type="text"
@@ -210,7 +219,7 @@ export function SalesPage({ products, customers, transactions, onRefresh }: Sale
 
           {paymentMode === "PARTIAL" ? (
             <label className="block text-xs font-medium text-slate-700">
-              Paid Now (₹)
+              {t.sales.paidNow}
               <input
                 type="number"
                 step="0.01"
@@ -222,7 +231,7 @@ export function SalesPage({ products, customers, transactions, onRefresh }: Sale
             </label>
           ) : (
             <label className="block text-xs font-medium text-slate-700">
-              Note
+              {t.sales.note}
               <input
                 type="text"
                 value={notes}
@@ -235,7 +244,7 @@ export function SalesPage({ products, customers, transactions, onRefresh }: Sale
 
           <div className="flex flex-col justify-end">
             <div className="mb-1 flex items-center justify-between text-xs text-slate-600">
-              <span>Sale Total</span>
+              <span>{t.sales.saleTotal}</span>
               <span className="num text-base font-semibold text-slate-900">
                 {formatINR(Math.round(saleTotal * 100) / 100)}
               </span>
@@ -245,7 +254,7 @@ export function SalesPage({ products, customers, transactions, onRefresh }: Sale
               disabled={submitting || cart.length === 0}
               className="w-full rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >
-              {submitting ? "Recording..." : "Complete Sale"}
+              {submitting ? t.sales.recording : t.sales.completeSale}
             </button>
           </div>
         </div>
@@ -263,13 +272,13 @@ export function SalesPage({ products, customers, transactions, onRefresh }: Sale
 
       <div className="rounded-xl border border-slate-200 bg-white">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 px-6 py-4">
-          <h2 className="text-base font-semibold text-slate-900">Sales History</h2>
+          <h2 className="text-base font-semibold text-slate-900">{t.sales.historyTitle}</h2>
           <div className="flex flex-wrap items-center gap-3">
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search customer or item..."
+              placeholder={t.sales.searchPlaceholder}
               className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
             />
             <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
@@ -284,7 +293,7 @@ export function SalesPage({ products, customers, transactions, onRefresh }: Sale
                       : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  {m}
+                  {m === "ALL" ? t.sales.all : m}
                 </button>
               ))}
             </div>
@@ -295,20 +304,20 @@ export function SalesPage({ products, customers, transactions, onRefresh }: Sale
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50/60 text-xs font-medium text-slate-500">
               <tr>
-                <th className="px-6 py-3">Bill #</th>
-                <th className="px-4 py-3">Customer</th>
-                <th className="px-4 py-3">Items</th>
-                <th className="px-4 py-3">Mode</th>
-                <th className="px-4 py-3 text-right">Total</th>
-                <th className="px-4 py-3 text-right">Est. Profit</th>
-                <th className="px-6 py-3 text-right">Date</th>
+                <th className="px-6 py-3">{t.sales.billNo}</th>
+                <th className="px-4 py-3">{t.sales.customer}</th>
+                <th className="px-4 py-3">{t.sales.items}</th>
+                <th className="px-4 py-3">{t.dashboard.mode}</th>
+                <th className="px-4 py-3 text-right">{t.dashboard.total}</th>
+                <th className="px-4 py-3 text-right">{t.sales.estProfit}</th>
+                <th className="px-6 py-3 text-right">{t.sales.date}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {salesOnly.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-6 py-8 text-center text-sm text-slate-500">
-                    No matching sales found.
+                    {t.sales.noMatching}
                   </td>
                 </tr>
               ) : (
@@ -341,10 +350,12 @@ export function SalesPage({ products, customers, transactions, onRefresh }: Sale
                         <td colSpan={7} className="px-6 py-3 text-xs text-slate-600">
                           <div className="flex flex-wrap gap-6">
                             <span>
-                              Paid: <strong className="num text-slate-900">{formatINR(tx.paid_amount)}</strong>
+                              {t.dashboard.paid}:{" "}
+                              <strong className="num text-slate-900">{formatINR(tx.paid_amount)}</strong>
                             </span>
                             <span>
-                              Udhaar: <strong className="num text-amber-700">{formatINR(tx.udhaar_amount)}</strong>
+                              {t.dashboard.udhaar}:{" "}
+                              <strong className="num text-amber-700">{formatINR(tx.udhaar_amount)}</strong>
                             </span>
                             {tx.raw_voice_text && <span>Voice text: &ldquo;{tx.raw_voice_text}&rdquo;</span>}
                             {tx.notes && <span>Note: {tx.notes}</span>}

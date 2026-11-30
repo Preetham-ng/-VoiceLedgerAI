@@ -1,14 +1,16 @@
 import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { api, formatINR } from "../api";
+import type { Translations } from "../i18n";
 import type { ProductOut } from "../types";
 
 interface InventoryPageProps {
+  t: Translations;
   products: ProductOut[];
   onRefresh: () => Promise<void>;
 }
 
-export function InventoryPage({ products, onRefresh }: InventoryPageProps) {
+export function InventoryPage({ t, products, onRefresh }: InventoryPageProps) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("ALL");
   const [lowStockOnly, setLowStockOnly] = useState(false);
@@ -113,7 +115,7 @@ export function InventoryPage({ products, onRefresh }: InventoryPageProps) {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search item or Hindi/Kannada alias..."
+            placeholder={t.inventory.searchPlaceholder}
             className="w-72 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm"
           />
           <button
@@ -125,7 +127,7 @@ export function InventoryPage({ products, onRefresh }: InventoryPageProps) {
                 : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
             }`}
           >
-            Low Stock Only
+            {t.inventory.lowStockOnly}
           </button>
         </div>
 
@@ -135,7 +137,7 @@ export function InventoryPage({ products, onRefresh }: InventoryPageProps) {
           className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 whitespace-nowrap shrink-0"
         >
           <Plus className="h-4 w-4" />
-          Add Product
+          {t.inventory.addProduct}
         </button>
       </div>
 
@@ -149,7 +151,7 @@ export function InventoryPage({ products, onRefresh }: InventoryPageProps) {
               category === cat ? "bg-white text-slate-900 shadow-xs" : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            {cat}
+            {cat === "ALL" ? t.sales.all : cat}
           </button>
         ))}
       </div>
@@ -168,7 +170,7 @@ export function InventoryPage({ products, onRefresh }: InventoryPageProps) {
 
       {showAdd && (
         <form onSubmit={handleCreate} className="rounded-xl border border-slate-200 bg-white p-6">
-          <h3 className="text-sm font-semibold text-slate-900">Add New Kirana Product</h3>
+          <h3 className="text-sm font-semibold text-slate-900">{t.inventory.addFormTitle}</h3>
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-4">
             <label className="block text-xs font-medium text-slate-700">
               Product Name
@@ -192,7 +194,7 @@ export function InventoryPage({ products, onRefresh }: InventoryPageProps) {
               />
             </label>
             <label className="block text-xs font-medium text-slate-700">
-              Category
+              {t.inventory.category}
               <input
                 type="text"
                 value={newProd.category}
@@ -214,7 +216,7 @@ export function InventoryPage({ products, onRefresh }: InventoryPageProps) {
               </select>
             </label>
             <label className="block text-xs font-medium text-slate-700">
-              Cost Price (₹)
+              {t.inventory.cost} (₹)
               <input
                 required
                 type="number"
@@ -225,7 +227,7 @@ export function InventoryPage({ products, onRefresh }: InventoryPageProps) {
               />
             </label>
             <label className="block text-xs font-medium text-slate-700">
-              Selling Price (₹)
+              {t.inventory.selling} (₹)
               <input
                 required
                 type="number"
@@ -246,7 +248,7 @@ export function InventoryPage({ products, onRefresh }: InventoryPageProps) {
               />
             </label>
             <label className="block text-xs font-medium text-slate-700">
-              Low Stock Threshold
+              {t.reports.thresholdCol}
               <input
                 type="number"
                 step="0.001"
@@ -262,13 +264,13 @@ export function InventoryPage({ products, onRefresh }: InventoryPageProps) {
               onClick={() => setShowAdd(false)}
               className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700"
             >
-              Cancel
+              {t.inventory.cancel}
             </button>
             <button
               type="submit"
               className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
             >
-              Save Product
+              {t.inventory.saveProduct}
             </button>
           </div>
         </form>
@@ -279,7 +281,7 @@ export function InventoryPage({ products, onRefresh }: InventoryPageProps) {
           <h3 className="text-sm font-semibold text-slate-900">Edit {editingProd.name}</h3>
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
             <label className="block text-xs font-medium text-slate-700">
-              Selling Price (₹)
+              {t.inventory.selling} (₹)
               <input
                 required
                 type="number"
@@ -290,7 +292,7 @@ export function InventoryPage({ products, onRefresh }: InventoryPageProps) {
               />
             </label>
             <label className="block text-xs font-medium text-slate-700">
-              Low Stock Threshold ({editingProd.unit})
+              {t.reports.thresholdCol} ({editingProd.unit})
               <input
                 required
                 type="number"
@@ -305,14 +307,14 @@ export function InventoryPage({ products, onRefresh }: InventoryPageProps) {
                 type="submit"
                 className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
               >
-                Update
+                {t.inventory.update}
               </button>
               <button
                 type="button"
                 onClick={() => setEditingProd(null)}
                 className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700"
               >
-                Cancel
+                {t.inventory.cancel}
               </button>
             </div>
           </div>
@@ -323,21 +325,21 @@ export function InventoryPage({ products, onRefresh }: InventoryPageProps) {
         <table className="w-full text-left text-sm">
           <thead className="border-b border-slate-200 bg-slate-50/60 text-xs font-medium text-slate-500">
             <tr>
-              <th className="px-6 py-3">Product &amp; Voice Aliases</th>
-              <th className="px-4 py-3">Category</th>
-              <th className="px-4 py-3 text-right">Cost</th>
-              <th className="px-4 py-3 text-right">Selling</th>
-              <th className="px-4 py-3 text-right">Margin</th>
-              <th className="px-4 py-3 text-right">Stock</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-6 py-3 text-right">Actions</th>
+              <th className="px-6 py-3">{t.inventory.productAliases}</th>
+              <th className="px-4 py-3">{t.inventory.category}</th>
+              <th className="px-4 py-3 text-right">{t.inventory.cost}</th>
+              <th className="px-4 py-3 text-right">{t.inventory.selling}</th>
+              <th className="px-4 py-3 text-right">{t.inventory.margin}</th>
+              <th className="px-4 py-3 text-right">{t.inventory.stock}</th>
+              <th className="px-4 py-3">{t.inventory.status}</th>
+              <th className="px-6 py-3 text-right">{t.inventory.actions}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {filtered.length === 0 ? (
               <tr>
                 <td colSpan={8} className="px-6 py-8 text-center text-sm text-slate-500">
-                  No products match your filter.
+                  {t.inventory.noMatches}
                 </td>
               </tr>
             ) : (
@@ -362,9 +364,9 @@ export function InventoryPage({ products, onRefresh }: InventoryPageProps) {
                   </td>
                   <td className="px-4 py-3 text-xs font-medium">
                     {p.is_low_stock ? (
-                      <span className="text-amber-700">Low Stock</span>
+                      <span className="text-amber-700">{t.inventory.lowStock}</span>
                     ) : (
-                      <span className="text-emerald-700">In Stock</span>
+                      <span className="text-emerald-700">{t.inventory.inStock}</span>
                     )}
                   </td>
                   <td className="px-6 py-3 text-right">
@@ -378,14 +380,14 @@ export function InventoryPage({ products, onRefresh }: InventoryPageProps) {
                         }}
                         className="text-slate-700 hover:text-teal-700 whitespace-nowrap"
                       >
-                        Edit Price
+                        {t.inventory.editPrice}
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleQuickAddStock(p)}
                         className="text-teal-700 hover:underline whitespace-nowrap"
                       >
-                        +5 Stock
+                        {t.inventory.addFiveStock}
                       </button>
                     </div>
                   </td>

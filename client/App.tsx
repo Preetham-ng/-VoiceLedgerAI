@@ -78,26 +78,38 @@ export function App() {
   };
 
   const refreshAll = useCallback(async () => {
-    try {
-      setLoadError(null);
-      const [sum, ins, prods, custs, txs, exps, ledger] = await Promise.all([
-        api.getSummary(7),
-        api.getInsights(),
-        api.getProducts(),
-        api.getCustomers(),
-        api.getTransactions(100),
-        api.getExpenses(100),
-        api.getUdhaarLedger(100),
-      ]);
-      setSummary(sum);
-      setInsights(ins);
-      setProducts(prods);
-      setCustomers(custs);
-      setTransactions(txs);
-      setExpenses(exps);
-      setUdhaarLedger(ledger);
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "Failed to load shop data");
+    setLoadError(null);
+    const results = await Promise.allSettled([
+      api.getSummary(7),
+      api.getInsights(),
+      api.getProducts(),
+      api.getCustomers(),
+      api.getTransactions(100),
+      api.getExpenses(100),
+      api.getUdhaarLedger(100),
+    ]);
+
+    const [sumRes, insRes, prodsRes, custsRes, txsRes, expsRes, ledgerRes] = results;
+
+    if (sumRes.status === "fulfilled") setSummary(sumRes.value);
+    if (insRes.status === "fulfilled") setInsights(insRes.value);
+    if (prodsRes.status === "fulfilled") setProducts(prodsRes.value);
+    if (custsRes.status === "fulfilled") setCustomers(custsRes.value);
+    if (txsRes.status === "fulfilled") setTransactions(txsRes.value);
+    if (expsRes.status === "fulfilled") setExpenses(expsRes.value);
+    if (ledgerRes.status === "fulfilled") setUdhaarLedger(ledgerRes.value);
+
+    const rejected = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+    if (rejected.length === results.length) {
+      const msg =
+        rejected[0]?.reason instanceof Error
+          ? rejected[0].reason.message
+          : "Unable to reach Python FastAPI backend at http://127.0.0.1:8000";
+      setLoadError(`FastAPI backend unavailable (${msg}). Start uvicorn app.main:app on port 8000.`);
+    } else if (rejected.length > 0) {
+      setLoadError(
+        `Connected to Python FastAPI backend (/api/expenses loaded). ${rejected.length} additional read endpoints are not yet implemented in app/main.py.`
+      );
     }
   }, []);
 

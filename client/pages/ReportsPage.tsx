@@ -52,9 +52,14 @@ export function ReportsPage({
 
   useEffect(() => {
     let active = true;
-    api.getSummary(days).then((res) => {
-      if (active) setSummary(res);
-    });
+    api
+      .getSummary(days)
+      .then((res) => {
+        if (active) setSummary(res);
+      })
+      .catch(() => {
+        if (active) setSummary(null);
+      });
     return () => {
       active = false;
     };

@@ -239,8 +239,8 @@ export interface Translations {
 export const TRANSLATIONS: Record<UiLang, Translations> = {
   en: {
     appName: "VoiceLedger AI",
-    demoBanner: "Demo Data (In-Memory) · Not connected to SQLite",
-    demoFooter: "In-Memory Demo Mode · Not connected to SQLite",
+    demoBanner: "Connected via Vite /api proxy · Python FastAPI + SQLite (127.0.0.1:8000)",
+    demoFooter: "Python FastAPI + SQLite Backend (/api)",
     openVoiceEntry: "Open Voice Entry",
     newSale: "New Sale",
     nav: {
@@ -470,9 +470,9 @@ export const TRANSLATIONS: Record<UiLang, Translations> = {
       thresholdCol: "Threshold",
       suggestedOrderCol: "Suggested Order",
       allHealthy: "All items are above low-stock thresholds.",
-      backendNoteTitle: "Demo Data & Backend Note",
+      backendNoteTitle: "Python FastAPI & SQLite Connection",
       backendNoteBody:
-        "Clearly identified in-memory demo data (seeded from app/seed.py). Not connected to SQLite or the Python FastAPI runtime in this preview container; your original Python backend (app/) and 30 tests (tests/) remain preserved.",
+        "Frontend /api requests proxy to Python FastAPI + SQLite on http://127.0.0.1:8000. Core voice parse, sales, udhaar payment, restock, and expense endpoints are active in app/main.py; remaining read/report endpoints return 404 until added to the Python backend.",
       resetDemoBtn: "Reset Demo Data",
       confirmReset: "Confirm Reset",
       cancel: "Cancel",
@@ -480,8 +480,8 @@ export const TRANSLATIONS: Record<UiLang, Translations> = {
   },
   hi: {
     appName: "VoiceLedger AI",
-    demoBanner: "डेमो डेटा (इन-मेमोरी) · SQLite से कनेक्ट नहीं है",
-    demoFooter: "इन-मेमोरी डेमो मोड · SQLite से कनेक्ट नहीं",
+    demoBanner: "Vite /api प्रॉक्सी से कनेक्टेड · Python FastAPI + SQLite (127.0.0.1:8000)",
+    demoFooter: "Python FastAPI + SQLite बैकएंड (/api)",
     openVoiceEntry: "वॉइस एंट्री खोलें",
     newSale: "नई बिक्री",
     nav: {
@@ -708,9 +708,9 @@ export const TRANSLATIONS: Record<UiLang, Translations> = {
       thresholdCol: "न्यूनतम सीमा",
       suggestedOrderCol: "सुझाया ऑर्डर",
       allHealthy: "सभी आइटम पर्याप्त स्टॉक में हैं।",
-      backendNoteTitle: "डेमो डेटा और बैकएंड जानकारी",
+      backendNoteTitle: "Python FastAPI और SQLite कनेक्शन",
       backendNoteBody:
-        "यह प्रीव्यू स्पष्ट रूप से चिह्नित इन-मेमोरी डेमो डेटा (app/seed.py से सीड किया गया) का उपयोग करता है। यह SQLite या Python FastAPI से जुड़ा नहीं है; आपका मूल Python बैकएंड (app/) और 30 टेस्ट (tests/) सुरक्षित हैं।",
+        "फ्रंटएंड के /api अनुरोध http://127.0.0.1:8000 पर Python FastAPI + SQLite को प्रॉक्सी किए जाते हैं। वॉइस पार्स, बिक्री, उधार भुगतान, रीस्टॉक और खर्च एंडपॉइंट app/main.py में सक्रिय हैं।",
       resetDemoBtn: "डेमो डेटा रीसेट करें",
       confirmReset: "रीसेट की पुष्टि करें",
       cancel: "रद्द करें",
@@ -718,8 +718,8 @@ export const TRANSLATIONS: Record<UiLang, Translations> = {
   },
   kn: {
     appName: "VoiceLedger AI",
-    demoBanner: "ಡೆಮೋ ಡೇಟಾ (ಇನ್-ಮೆಮೊರಿ) · SQLite ಗೆ ಸಂಪರ್ಕಗೊಂಡಿಲ್ಲ",
-    demoFooter: "ಇನ್-ಮೆಮೊರಿ ಡೆಮೋ ಮೋಡ್ · SQLite ಸಂಪರ್ಕವಿಲ್ಲ",
+    demoBanner: "Vite /api ಪ್ರಾಕ್ಸಿ ಮೂಲಕ ಸಂಪರ್ಕಿತ · Python FastAPI + SQLite (127.0.0.1:8000)",
+    demoFooter: "Python FastAPI + SQLite ಬ್ಯಾಕೆಂಡ್ (/api)",
     openVoiceEntry: "ಧ್ವನಿ ನಮೂದು ತೆರೆಯಿರಿ",
     newSale: "ಹೊಸ ಮಾರಾಟ",
     nav: {
@@ -946,9 +946,9 @@ export const TRANSLATIONS: Record<UiLang, Translations> = {
       thresholdCol: "ಕನಿಷ್ಠ ಮಿತಿ",
       suggestedOrderCol: "ಶಿಫಾರಸು ಆರ್ಡರ್",
       allHealthy: "ಎಲ್ಲಾ ವಸ್ತುಗಳು ಕನಿಷ್ಠ ಮಿತಿಗಿಂತ ಹೆಚ್ಚಿವೆ.",
-      backendNoteTitle: "ಡೆಮೋ ಡೇಟಾ ಮತ್ತು ಬ್ಯಾಕೆಂಡ್ ಮಾಹಿತಿ",
+      backendNoteTitle: "Python FastAPI ಮತ್ತು SQLite ಸಂಪರ್ಕ",
       backendNoteBody:
-        "ಈ ಪೂರ್ವವೀಕ್ಷಣೆ ಸ್ಪಷ್ಟವಾಗಿ ಗುರುತಿಸಲಾದ ಇನ್-ಮೆಮೊರಿ ಡೆಮೋ ಡೇಟಾವನ್ನು (app/seed.py ನಿಂದ) ಬಳಸುತ್ತದೆ. ಇದು SQLite ಅಥವಾ Python FastAPI ಗೆ ಸಂಪರ್ಕಗೊಂಡಿಲ್ಲ; ನಿಮ್ಮ ಮೂಲ Python ಬ್ಯಾಕೆಂಡ್ (app/) ಮತ್ತು 30 ಪರೀಕ್ಷೆಗಳು (tests/) ಸುರಕ್ಷಿತವಾಗಿವೆ.",
+        "ಫ್ರಂಟ್‌ಎಂಡ್ /api ವಿನಂತಿಗಳು http://127.0.0.1:8000 ನಲ್ಲಿರುವ Python FastAPI + SQLite ಗೆ ಪ್ರಾಕ್ಸಿ ಆಗುತ್ತವೆ. ಧ್ವನಿ ಪಾರ್ಸ್, ಮಾರಾಟ, ಸಾಲ ಮರುಪಾವತಿ, ಮರುದಾಸ್ತಾನು ಮತ್ತು ವೆಚ್ಚ ಎಂಡ್‌ಪಾಯಿಂಟ್‌ಗಳು app/main.py ನಲ್ಲಿ ಸಕ್ರಿಯವಾಗಿವೆ.",
       resetDemoBtn: "ಡೆಮೋ ಡೇಟಾ ಮರುಹೊಂದಿಸಿ",
       confirmReset: "ಮರುಹೊಂದಿಸಲು ದೃಢೀಕರಿಸಿ",
       cancel: "ರದ್ದುಮಾಡಿ",

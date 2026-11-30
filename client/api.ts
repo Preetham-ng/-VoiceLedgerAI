@@ -17,9 +17,21 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { "Content-Type": "application/json" },
     ...init,
   });
-  const data = await res.json();
+  const text = await res.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
   if (!res.ok) {
-    throw new Error(data.detail || `Request failed (${res.status})`);
+    const detail =
+      data && typeof data === "object" && "detail" in data && typeof (data as { detail: unknown }).detail === "string"
+        ? (data as { detail: string }).detail
+        : `Request failed (${res.status})`;
+    throw new Error(detail);
   }
   return data as T;
 }

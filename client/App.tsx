@@ -266,7 +266,7 @@ export function App() {
           {loadError
             ? "Vite /api proxy error · FastAPI backend on port 8000 did not serve VoiceLedger AI data"
             : backendStorage === "in-memory-demo"
-            ? "Hosted Preview Demo Mode (in-memory demo data, not SQLite) · Port 8000 in AI Studio belongs to control-plane-api. Run uvicorn app.main:app on port 8000 locally for Python FastAPI + SQLite."
+            ? "Hosted Demo Mode (in-memory demo data, not SQLite) · Run uvicorn app.main:app on port 8000 locally for Python FastAPI + SQLite."
             : t.demoBanner}
         </div>
 
